@@ -189,10 +189,33 @@ class MitsubishiClient:
                     return
                 head = _format_device(prefix, block_start)
                 count = block_end - block_start
-                if kind == "bit":
-                    raw = self._client.batchread_bitunits(headdevice=head, readsize=count)
-                else:
-                    raw = self._client.batchread_wordunits(headdevice=head, readsize=count)
+                try:
+                    if kind == "bit":
+                        raw = self._client.batchread_bitunits(headdevice=head, readsize=count)
+                    else:
+                        raw = self._client.batchread_wordunits(headdevice=head, readsize=count)
+                except Exception as e:
+                    # One bad/out-of-range block (e.g. a newly added address
+                    # the PLC program doesn't actually have wired up yet)
+                    # must not take down every OTHER tag's read this tick.
+                    # This used to propagate all the way out of
+                    # read_tags_batch, aborting plc_publisher.py's whole
+                    # poll (store.set_many never runs) AND dropping the held
+                    # connection — so one never-before-read tag going bad
+                    # looked like "everything stopped," while an already-
+                    # working tag (a different block) just kept showing its
+                    # last known-good value from before the bad block was
+                    # ever added, making it look selectively broken instead
+                    # of masking a connection-wide outage. Left out of
+                    # `values` below — plc_publisher.py's values.get(address)
+                    # already handles a missing key by publishing None (the
+                    # frontend shows "—" for that, same as before any PLC
+                    # connection exists at all), so every other block still
+                    # reads and publishes normally this tick.
+                    print(f"[PLC] block read failed for {head} (+{count} words) "
+                          f"[{', '.join(b[0] for b in block_items)}]: "
+                          f"{type(e).__name__}: {e}", flush=True)
+                    return
                 for b_address, b_type, _, b_number, _, _ in block_items:
                     values[b_address] = _decode_from_block(raw, b_number - block_start, b_type, kind)
 

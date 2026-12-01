@@ -66,6 +66,9 @@ export default defineConfig({
       '/api/db-test-connection': 'http://127.0.0.1:50054',
       '/api/health': 'http://127.0.0.1:50054',
       '/api/master-config': 'http://127.0.0.1:50054',
+      '/api/part-master': 'http://127.0.0.1:50054',
+      '/api/trend': 'http://127.0.0.1:50054',
+      '/api/datalogger-config': 'http://127.0.0.1:50054',
     },
   },
 })

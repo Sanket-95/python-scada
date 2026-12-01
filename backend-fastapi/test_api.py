@@ -57,12 +57,12 @@ def test_parser_keeps_colon_in_value_when_equals_comes_first():
 
 # ── websocket stream ──────────────────────────────────────────────────────────
 
-def test_ws_replays_only_last_batch_on_connect(client):
+def test_ws_replays_full_known_state_on_connect(client):
     client.post("/api/tags", json={"old": 1})
     client.post("/api/tags", json={"new1": 2, "new2": 3})
     with client.websocket_connect("/") as ws:
-        got = {json.loads(ws.receive_text())["name"] for _ in range(2)}
-    assert got == {"new1", "new2"}  # 'old' belongs to an earlier batch and is not replayed
+        got = {json.loads(ws.receive_text())["name"] for _ in range(3)}
+    assert got == {"old", "new1", "new2"}  # every tag ever published is replayed, not just the latest set_many() call
 
 
 def test_ws_message_shape_matches_frontend_contract(client):

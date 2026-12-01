@@ -13,7 +13,23 @@ import { ALL_PAGE_IDS } from './pageCatalog'
 
 const KEY = 'scada_page_selection_v1'
 
+// Every Settings sub-screen (Temperature, Alarm Time, ...) is only reachable
+// through the sidebar's "Settings (menu)" entry (nav:settings) — there's no
+// other route to it. Selecting a sub-screen on its own, without separately
+// remembering to also tick "Settings (menu)", used to build an exe where
+// that sub-screen was configured and bundled but had no way in at all
+// (reported: only "Temperature" selected → no Settings item in the sidebar
+// → Temperature unreachable). isSettingsMenuForced below makes the parent
+// come along automatically whenever any child is selected, so this can't
+// happen again — see isPageEnabled's special case for 'nav:settings'.
+const SETTINGS_SUBPAGE_IDS = ALL_PAGE_IDS.filter(id => id.startsWith('settings:'))
+
+export function isSettingsMenuForced(selection) {
+  return SETTINGS_SUBPAGE_IDS.some(id => selection?.[id] !== false)
+}
+
 export function isPageEnabled(selection, id) {
+  if (id === 'nav:settings' && isSettingsMenuForced(selection)) return true
   return selection?.[id] !== false
 }
 

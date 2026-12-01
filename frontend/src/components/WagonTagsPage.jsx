@@ -405,7 +405,7 @@ export default function WagonTagsPage({ userCfg, wagonTags, onSave, onBack }) {
       {/* ── Footer ── */}
       <div style={{
         background: T.panelBg, borderTop: `2px solid ${T.border}`,
-        padding: '14px 28px', flexShrink: 0,
+        padding: '8px 28px', flexShrink: 0,
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         boxShadow: '0 -2px 10px rgba(0,0,0,0.08)',
       }}>

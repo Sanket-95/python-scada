@@ -1,7 +1,7 @@
 {
-  "server": "",
-  "port": 1433,
-  "database": "",
-  "username": "",
-  "password": ""
+  "server": ".\\SQLEXPRESS",
+  "port": "",
+  "database": "SVI_STDB",
+  "username": "shrivininno",
+  "password": "shrivininno123"
 }

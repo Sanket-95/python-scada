@@ -698,7 +698,7 @@
     {
       "id": "x1791789476171",
       "name": "Prev Dip Time(Sec)",
-      "dataType": "bool"
+      "dataType": "int16"
     }
   ],
   "stationExtraValues": {
@@ -935,5 +935,726 @@
       "date": "D2225",
       "loadNo": "D2232"
     }
+  },
+  "stationColCfg": [
+    {
+      "id": "stn_1",
+      "stationNo": 1,
+      "label": "Loading",
+      "loadNoTag": "D601",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_2",
+      "stationNo": 2,
+      "label": "Degreasing",
+      "loadNoTag": "D602",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_3",
+      "stationNo": 3,
+      "label": "Anodic Cleaning",
+      "loadNoTag": "D603",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_4",
+      "stationNo": 4,
+      "label": "Water Rinse",
+      "loadNoTag": "D604",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_5",
+      "stationNo": 5,
+      "label": "Cascade Rinse",
+      "loadNoTag": "D605",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_6",
+      "stationNo": 6,
+      "label": "Acid Pickling/ up down op",
+      "loadNoTag": "D606",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_7",
+      "stationNo": 7,
+      "label": "Acid Dip",
+      "loadNoTag": "D607",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_8",
+      "stationNo": 8,
+      "label": "Water Rinse",
+      "loadNoTag": "D608",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_9",
+      "stationNo": 9,
+      "label": "Cascade Rinse",
+      "loadNoTag": "D609",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_10",
+      "stationNo": 10,
+      "label": "Activation",
+      "loadNoTag": "D610",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_11",
+      "stationNo": 11,
+      "label": "Alkaline Zn-Ni Plating 1",
+      "loadNoTag": "D611",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_12",
+      "stationNo": 12,
+      "label": "Alkaline Zn-Ni Plating 2",
+      "loadNoTag": "D612",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_13",
+      "stationNo": 13,
+      "label": "Alkaline Zn-Ni Plating 3",
+      "loadNoTag": "D613",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_14",
+      "stationNo": 14,
+      "label": "Alkaline Zn-Ni Plating 4",
+      "loadNoTag": "D614",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_15",
+      "stationNo": 15,
+      "label": "Alkaline Zn-Ni Plating 5",
+      "loadNoTag": "D615",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_16",
+      "stationNo": 16,
+      "label": "Alkaline Zn-Ni Plating 6",
+      "loadNoTag": "D616",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_17",
+      "stationNo": 17,
+      "label": "Alkaline Zn-Ni Plating 7",
+      "loadNoTag": "D617",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_18",
+      "stationNo": 18,
+      "label": "Alkaline Zn-Ni Plating 8",
+      "loadNoTag": "D618",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_19",
+      "stationNo": 19,
+      "label": "Dragout",
+      "loadNoTag": "D619",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_20",
+      "stationNo": 20,
+      "label": "Single Rinse",
+      "loadNoTag": "D620",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_21",
+      "stationNo": 21,
+      "label": "CS- Barrel to Basket Unloading",
+      "loadNoTag": "D621",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_22",
+      "stationNo": 22,
+      "label": "CS- Basket Loading",
+      "loadNoTag": "D622",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_23",
+      "stationNo": 23,
+      "label": "HCL Dip",
+      "loadNoTag": "D623",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_24",
+      "stationNo": 24,
+      "label": "Cascade Rinse",
+      "loadNoTag": "D624",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_25",
+      "stationNo": 25,
+      "label": "Water Rinse",
+      "loadNoTag": "D625",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_26",
+      "stationNo": 26,
+      "label": "Nitric Acid Dip",
+      "loadNoTag": "D626",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_27",
+      "stationNo": 27,
+      "label": "Cascade Rinse",
+      "loadNoTag": "D627",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_28",
+      "stationNo": 28,
+      "label": "Water Rinse",
+      "loadNoTag": "D628",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_29",
+      "stationNo": 29,
+      "label": "Passivation -1 Silver",
+      "loadNoTag": "D629",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_30",
+      "stationNo": 30,
+      "label": "Cascade Rinse",
+      "loadNoTag": "D630",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_31",
+      "stationNo": 31,
+      "label": "Water Rinse",
+      "loadNoTag": "D631",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_32",
+      "stationNo": 32,
+      "label": "Hot Water Rinse",
+      "loadNoTag": "D632",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_33",
+      "stationNo": 33,
+      "label": "Passivation -2 Black",
+      "loadNoTag": "D633",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_34",
+      "stationNo": 34,
+      "label": "Cascade Rinse",
+      "loadNoTag": "D634",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_35",
+      "stationNo": 35,
+      "label": "Water Rinse",
+      "loadNoTag": "D635",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_36",
+      "stationNo": 36,
+      "label": "Hot Water Rinse",
+      "loadNoTag": "D636",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_37",
+      "stationNo": 37,
+      "label": "Single Rinse",
+      "loadNoTag": "D637",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_38",
+      "stationNo": 38,
+      "label": "Basket Wash",
+      "loadNoTag": "D638",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_39",
+      "stationNo": 39,
+      "label": "Dehydrator",
+      "loadNoTag": "D639",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_40",
+      "stationNo": 40,
+      "label": "Top Coat- 1",
+      "loadNoTag": "D640",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_41",
+      "stationNo": 41,
+      "label": "Top Coat- 2",
+      "loadNoTag": "D641",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_42",
+      "stationNo": 42,
+      "label": "Dryer",
+      "loadNoTag": "D642",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    },
+    {
+      "id": "stn_43",
+      "stationNo": 43,
+      "label": "Unloading",
+      "loadNoTag": "D643",
+      "enabled": true,
+      "dataType": "STRING",
+      "tagName": "",
+      "address": ""
+    }
+  ],
+  "stationColOrder": [
+    "stNo",
+    "stName",
+    "loadNo",
+    "partNumber",
+    "x1791789301456",
+    "x1791789389347",
+    "x1791789476171",
+    "param_actual_temperature",
+    "param_actual_current",
+    "param_calculated_current",
+    "param_actual_ph"
+  ],
+  "settingsFieldAddresses": {
+    "temperature": {
+      "lowSet": {
+        "2": "D4161",
+        "3": "D4162",
+        "6": "D4163",
+        "11": "D4164",
+        "12": "D4164",
+        "13": "D4164",
+        "14": "D4164",
+        "15": "D4165",
+        "16": "D4165",
+        "17": "D4165",
+        "18": "D4165",
+        "29": "D4166",
+        "32": "D4167",
+        "33": "D4168",
+        "36": "D4169",
+        "40": "D4170",
+        "41": "D4171",
+        "42": "D4172",
+        "38": "D4173"
+      },
+      "highSet": {
+        "2": "D4141",
+        "3": "D4142",
+        "6": "D4143",
+        "11": "D4144",
+        "12": "D4144",
+        "13": "D4144",
+        "14": "D4144",
+        "15": "D4145",
+        "16": "D4145",
+        "17": "D4145",
+        "18": "D4145",
+        "29": "D4146",
+        "32": "D4147",
+        "33": "D4148",
+        "36": "D4149",
+        "40": "D4150",
+        "41": "D4151",
+        "42": "D4152",
+        "38": "D4153"
+      }
+    }
+  },
+  "settingsFieldTypes": {
+    "temperature": {
+      "highSet": "int16",
+      "lowSet": "int16"
+    }
+  },
+  "trendConfig": [
+    {
+      "id": "current",
+      "label": "Current",
+      "enabled": true,
+      "database": "",
+      "table": "TrendCurrentData",
+      "timeColumn": "LocalCol",
+      "parameters": [
+        {
+          "id": "alkZnNiPlt8Set",
+          "label": "ALK ZN NI PLT 8 Set Current",
+          "dbColumn": "ALK_ZN_NI_PLT_8_SetCurrent"
+        },
+        {
+          "id": "alkZnNiPlt7Set",
+          "label": "ALK ZN NI PLT 7 Set Current",
+          "dbColumn": "ALK_ZN_NI_PLT_7_SetCurrent"
+        },
+        {
+          "id": "alkZnNiPlt6Set",
+          "label": "ALK ZN NI PLT 6 Set Current",
+          "dbColumn": "ALK_ZN_NI_PLT_6_SetCurrent"
+        },
+        {
+          "id": "alkZnNiPlt5Set",
+          "label": "ALK ZN NI PLT 5 Set Current",
+          "dbColumn": "ALK_ZN_NI_PLT_5_SetCurrent"
+        },
+        {
+          "id": "alkZnNiPlt4Set",
+          "label": "ALK ZN NI PLT 4 Set Current",
+          "dbColumn": "ALK_ZN_NI_PLT_4_SetCurrent"
+        },
+        {
+          "id": "alkZnNiPlt3Set",
+          "label": "ALK ZN NI PLT 3 Set Current",
+          "dbColumn": "ALK_ZN_NI_PLT_3_SetCurrent"
+        },
+        {
+          "id": "alkZnNiPlt2Set",
+          "label": "ALK ZN NI PLT 2 Set Current",
+          "dbColumn": "ALK_ZN_NI_PLT_2_SetCurrent"
+        },
+        {
+          "id": "alkZnNiPlt1Set",
+          "label": "ALK ZN NI PLT 1 Set Current",
+          "dbColumn": "ALK_ZN_NI_PLT_1_SetCurrent"
+        },
+        {
+          "id": "anodicCleaningSet",
+          "label": "Anodic Cleaning Set Current",
+          "dbColumn": "ANODIC_CLEANING_SetCurrent"
+        },
+        {
+          "id": "alkZnNiPlt8Act",
+          "label": "ALK ZN NI PLT 8 Act Current",
+          "dbColumn": "ALK_ZN_NI_PLT_8_ActCurrent"
+        },
+        {
+          "id": "alkZnNiPlt7Act",
+          "label": "ALK ZN NI PLT 7 Act Current",
+          "dbColumn": "ALK_ZN_NI_PLT_7_ActCurrent"
+        },
+        {
+          "id": "alkZnNiPlt6Act",
+          "label": "ALK ZN NI PLT 6 Act Current",
+          "dbColumn": "ALK_ZN_NI_PLT_6_ActCurrent"
+        },
+        {
+          "id": "alkZnNiPlt5Act",
+          "label": "ALK ZN NI PLT 5 Act Current",
+          "dbColumn": "ALK_ZN_NI_PLT_5_ActCurrent"
+        },
+        {
+          "id": "alkZnNiPlt4Act",
+          "label": "ALK ZN NI PLT 4 Act Current",
+          "dbColumn": "ALK_ZN_NI_PLT_4_ActCurrent"
+        },
+        {
+          "id": "alkZnNiPlt3Act",
+          "label": "ALK ZN NI PLT 3 Act Current",
+          "dbColumn": "ALK_ZN_NI_PLT_3_ActCurrent"
+        },
+        {
+          "id": "alkZnNiPlt2Act",
+          "label": "ALK ZN NI PLT 2 Act Current",
+          "dbColumn": "ALK_ZN_NI_PLT_2__ActCurrent"
+        },
+        {
+          "id": "alkZnNiPlt1Act",
+          "label": "ALK ZN NI PLT 1 Act Current",
+          "dbColumn": "ALK_ZN_NI_PLT_1_ActCurrent"
+        },
+        {
+          "id": "anodicCleaningAct",
+          "label": "Anodic Cleaning Act Current",
+          "dbColumn": "ANODIC_CLEANING_ActCurrent"
+        }
+      ]
+    },
+    {
+      "id": "temperature",
+      "label": "Temperature",
+      "enabled": true,
+      "database": "",
+      "table": "TrendTempData",
+      "timeColumn": "LocalCol",
+      "parameters": [
+        {
+          "id": "acidPickling",
+          "label": "Acid Pickling Act Temp",
+          "dbColumn": "ACID_PICKLING_ActTemp"
+        },
+        {
+          "id": "alkZnNiPlating14",
+          "label": "ALK ZN NI Plating 1-4 Act Temp",
+          "dbColumn": "ALK_ZN_NI_PLATING_1_4_ActTemp"
+        },
+        {
+          "id": "alkZnNiPlating58",
+          "label": "ALK ZN NI Plating 5-8 Act Temp",
+          "dbColumn": "ALK_ZN_NI_PLATING_5_8_ActTemp"
+        },
+        {
+          "id": "anodicCleaningTemp",
+          "label": "Anodic Cleaning Act Temp",
+          "dbColumn": "ANODIC_CLEANING_ActTemp"
+        },
+        {
+          "id": "basketWash",
+          "label": "Basket Wash Act Temp",
+          "dbColumn": "BASKET_WASH_ActTemp"
+        },
+        {
+          "id": "degreasing",
+          "label": "Degreasing Act Temp",
+          "dbColumn": "DEGREASING_ActTemp"
+        },
+        {
+          "id": "dryer",
+          "label": "Dryer Act Temp",
+          "dbColumn": "DRYER_ActTemp"
+        },
+        {
+          "id": "hotWaterRinse",
+          "label": "Hot Water Rinse Act Temp",
+          "dbColumn": "HOT_WATER_RINSE_ActTemp"
+        },
+        {
+          "id": "hotWaterRinse2",
+          "label": "Hot Water Rinse 2 Act Temp",
+          "dbColumn": "HOT_WATER_RINSE_2_ActTemp"
+        },
+        {
+          "id": "passivation1Silver",
+          "label": "Passivation 1 (Silver) Act Temp",
+          "dbColumn": "PASSIVATION_1_SILVER_ActTemp"
+        },
+        {
+          "id": "passivation2Black",
+          "label": "Passivation 2 (Black) Act Temp",
+          "dbColumn": "PASSIVATION_2_BLACK_ActTemp"
+        },
+        {
+          "id": "topCoat1",
+          "label": "Top Coat 1 Act Temp",
+          "dbColumn": "TOP_COAT_1_ActTemp"
+        },
+        {
+          "id": "topCoat2",
+          "label": "Top Coat 2 Act Temp",
+          "dbColumn": "TOP_COAT_2_ActTemp"
+        }
+      ]
+    },
+    {
+      "id": "ph",
+      "label": "PH",
+      "enabled": false,
+      "database": "",
+      "table": "",
+      "timeColumn": "LocalCol",
+      "parameters": []
+    }
+  ],
+  "dataLoggerConfig": {
+    "tables": [
+      {
+        "id": "wagonTagStore",
+        "label": "WagonTagStore",
+        "description": "Optional — database-driven PLC addresses for each wagon's GET/PUT event (the spec's own dbo.PY_Wagon_TagStore). Leave blank to keep using Station Info's \"Configure Part Number Tags\" panel instead.",
+        "database": "",
+        "tableName": "PY_Wagon_TagStore",
+        "createTableSql": "USE [RahulTechBarrelLine]\nGO\n\n/****** Object:  Table [dbo].[PY_Wagon_TagStore] ******/\nSET ANSI_NULLS ON\nGO\n\nSET QUOTED_IDENTIFIER ON\nGO\n\nCREATE TABLE [dbo].[PY_Wagon_TagStore](\n    [Id] [int] IDENTITY(1,1) NOT NULL,\n    [TagGroup] [nvarchar](50) NOT NULL,     -- 'Wagon 0'..'Wagon 6' | 'Next Load' | 'Station'\n    [TagName] [nvarchar](100) NOT NULL,     -- for wagons it tells the field: W1_Stn_No, W1_Load_No ...\n    [Description] [nvarchar](200) NULL,\n    [PLCAddress] [nvarchar](100) NOT NULL,  -- this plant's own PLC tag name / address\n    [DataType] [nvarchar](20) NOT NULL,     -- INT16 INT32 UINT16 UINT32 FLOAT BOOL STRING\n    [DbColumn] [nvarchar](100) NULL,        -- Next Load / Station rows only — not yet read by this logger\n    [StationNos] [nvarchar](100) NULL,      -- Station rows only — not yet read by this logger\n    [IsActive] [bit] NOT NULL,              -- defaulted to 1 below; 0 = ignored\nPRIMARY KEY CLUSTERED\n(\n    [Id] ASC\n)WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON, OPTIMIZE_FOR_SEQUENTIAL_KEY = OFF) ON [PRIMARY]\n) ON [PRIMARY]\nGO\n\nALTER TABLE [dbo].[PY_Wagon_TagStore] ADD  DEFAULT ((1)) FOR [IsActive]\nGO\n\n-- Only \"Wagon N\" TagGroup rows (the 6 GET/PUT fields per wagon) are read by\n-- this app's logger today — Next Load / Station rows are part of the fuller\n-- reference spec but not consumed yet (see CLAUDE.md's Data Logger feature note).\n-- Change the leading USE statement to this plant's own database name before running."
+      },
+      {
+        "id": "loadData",
+        "label": "LoadData",
+        "description": "One row per load: load-in time, load-out time, status, and part/customer/weight fields.",
+        "database": "",
+        "tableName": "py_LoadData",
+        "createTableSql": "USE [RahulTechBarrelLine]\nGO\n\n/****** Object:  Table [dbo].[LoadData] ******/\nSET ANSI_NULLS ON\nGO\n\nSET QUOTED_IDENTIFIER ON\nGO\n\nCREATE TABLE [dbo].[LoadData](\n    [ID] [int] NULL,\n    [LoadNumber] [nvarchar](255) NULL,\n    [LoadInTime] [datetime] NULL,\n    [LoadOutTime] [datetime] NULL,\n    [LoadType] [nvarchar](255) NULL,\n    [Shift] [nvarchar](255) NULL,\n    [Operator] [nvarchar](255) NULL,\n    [Status] [bit] NULL,\n    [PartNumber] [nvarchar](255) NULL,\n    [ClientName] [nvarchar](255) NULL,\n    [AreaperPart] [float] NULL,\n    [WeightPerPart] [float] NULL,\n    [TotalWeight] [float] NULL,\n    [TotalArea] [float] NULL,\n    [ZincCD] [float] NULL,\n    [PartDesc] [nvarchar](255) NULL,\n    [BarrelNo] [nvarchar](255) NULL,\n    [Anodic1CD] [float] NULL,\n    [Anodic2CD] [float] NULL,\n    [AmpAkZinc] [float] NULL,\n    [isStationDipTimeExceed] [bit] NULL,\n    [Recipe_No] [nvarchar](255) NULL,\n    [SetCurrentAnodic] [float] NULL,\n    [SetCurrentZinc] [float] NULL,\n    [Thickness] [float] NULL,\n    [RouteCardNo] [nvarchar](255) NULL,\n    [FlatBarNo] [nvarchar](255) NULL,\n    [NoOfHanger] [nvarchar](255) NULL,\n    [Quantity] [float] NULL,\n    [AmpAnodic1] [nvarchar](255) NULL,\n    [AmpAnodic2] [nvarchar](255) NULL,\n    [AmpAlZinc] [nvarchar](255) NULL,\n    [AmpZinc] [nvarchar](255) NULL,\n    [NoOfBin] [nchar](10) NULL,\n    [NoOfBinP2] [nchar](10) NULL,\n    [PartNumber2] [nvarchar](255) NULL,\n    [ClientName2] [nvarchar](255) NULL,\n    [AreaperPart2] [float] NULL,\n    [WeightPerPart2] [float] NULL,\n    [Quantity2] [float] NULL,\n    [AmpAkZinc2] [float] NULL,\n    [ZincCD2] [float] NULL,\n    [PartDesc2] [nvarchar](255) NULL,\n    [Anodic1CD2] [float] NULL,\n    [Anodic2CD2] [float] NULL,\n    [RouteCardNo2] [nvarchar](255) NULL,\n    [PartName] [nvarchar](255) NULL,\n    [PartName2] [nvarchar](255) NULL,\n    [Recipe_No2] [nvarchar](15) NULL,\n    [SrNo] [int] IDENTITY(1,1) NOT NULL,\n    [updateStatus] [varchar](50) NULL\n) ON [PRIMARY]\nGO\n\n-- Change the leading USE statement to this plant's own database name before running."
+      },
+      {
+        "id": "loadPartDetails",
+        "label": "LoadPartDetails",
+        "description": "Same table the Part Number lookup already reads — a basic row (LoadNumber + DateTimeCol) is now also written here on every new load.",
+        "database": "",
+        "tableName": "py_LoadPartDetails",
+        "createTableSql": "USE [RahulTechBarrelLine]\nGO\n\n/****** Object:  Table [dbo].[LoadPartDetails] ******/\nSET ANSI_NULLS ON\nGO\n\nSET QUOTED_IDENTIFIER ON\nGO\n\nCREATE TABLE [dbo].[LoadPartDetails](\n    [ID] [int] NULL,\n    [LoadNumber] [nvarchar](255) NULL,\n    [DateTimeCol] [datetime] NULL,\n    [LoadType] [nvarchar](255) NULL,\n    [Shift] [nvarchar](255) NULL,\n    [Operator] [nvarchar](255) NULL,\n    [Status] [bit] NULL,\n    [PartNumber] [nvarchar](255) NULL,\n    [ClientName] [nvarchar](255) NULL,\n    [AreaperPart] [float] NULL,\n    [WeightPerPart] [float] NULL,\n    [TotalWeight] [float] NULL,\n    [TotalArea] [float] NULL,\n    [ZincCD] [float] NULL,\n    [PartDesc] [nvarchar](255) NULL,\n    [BarrelNo] [nvarchar](255) NULL,\n    [Anodic1CD] [float] NULL,\n    [Anodic2CD] [float] NULL,\n    [AmpAkZinc] [float] NULL,\n    [isStationDipTimeExceed] [bit] NULL,\n    [Recipe_No] [nvarchar](255) NULL,\n    [SetCurrentAnodic] [float] NULL,\n    [SetCurrentZinc] [float] NULL,\n    [Thickness] [float] NULL,\n    [RouteCardNo] [nvarchar](255) NULL,\n    [FlatBarNo] [nvarchar](255) NULL,\n    [NoOfHanger] [nvarchar](255) NULL,\n    [Quantity] [float] NULL,\n    [AmpAnodic1] [nvarchar](255) NULL,\n    [AmpAnodic2] [nvarchar](255) NULL,\n    [AmpAlZinc] [nvarchar](255) NULL,\n    [AmpZinc] [nvarchar](255) NULL,\n    [NoOfBin] [nchar](10) NULL,\n    [NoOfBinP2] [nchar](10) NULL,\n    [PartNumber2] [nvarchar](255) NULL,\n    [ClientName2] [nvarchar](255) NULL,\n    [AreaperPart2] [float] NULL,\n    [WeightPerPart2] [float] NULL,\n    [Quantity2] [float] NULL,\n    [AmpAkZinc2] [float] NULL,\n    [ZincCD2] [float] NULL,\n    [PartDesc2] [nvarchar](255) NULL,\n    [Anodic1CD2] [float] NULL,\n    [Anodic2CD2] [float] NULL,\n    [RouteCardNo2] [nvarchar](255) NULL,\n    [PartName] [nvarchar](255) NULL,\n    [PartName2] [nvarchar](255) NULL,\n    [Recipe_No2] [nvarchar](15) NULL,\n    [SrNo] [int] IDENTITY(1,1) NOT NULL,\n    [updateStatus] [varchar](50) NULL\n) ON [PRIMARY]\nGO\n\n-- Change the leading USE statement to this plant's own database name before running."
+      },
+      {
+        "id": "loadDipTime",
+        "label": "LoadDipTime",
+        "description": "One row per station dip: dip-in/dip-out time, plus temperature/current/voltage/pH at that dip.",
+        "database": "",
+        "tableName": "py_LoadDipTime",
+        "createTableSql": "USE [RahulTechBarrelLine]\nGO\n\n/****** Object:  Table [dbo].[LoadDipTime] ******/\nSET ANSI_NULLS ON\nGO\n\nSET QUOTED_IDENTIFIER ON\nGO\n\nCREATE TABLE [dbo].[LoadDipTime](\n    [ID] [float] NULL,\n    [LoadNo] [nvarchar](255) NULL,\n    [LoadType] [float] NULL,\n    [PartNumber] [nvarchar](255) NULL,\n    [StationNo] [float] NULL,\n    [DipInTime] [datetime] NULL,\n    [DipOutTime] [datetime] NULL,\n    [Status] [bit] NULL,\n    [Temperature1] [float] NULL,\n    [Temperature2] [float] NULL,\n    [Voltage1] [float] NULL,\n    [Current1] [float] NULL,\n    [Voltage2] [float] NULL,\n    [Current2] [float] NULL,\n    [Amp] [float] NULL,\n    [PHValue] [float] NULL,\n    [SetCurrent] [float] NULL,\n    [ActualCurrent] [float] NULL,\n    [AvgCurrent] [float] NULL,\n    [isStationDipTimeExceed] [bit] NULL,\n    [SrNo] [int] IDENTITY(1,1) NOT NULL,\n    [updateStatus] [varchar](50) NULL\n) ON [PRIMARY]\nGO\n\n-- Change the leading USE statement to this plant's own database name before running."
+      }
+    ],
+    "loadStation": 1,
+    "unloadStation": 43
   }
 }

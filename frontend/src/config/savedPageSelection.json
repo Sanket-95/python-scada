@@ -2,7 +2,7 @@
   "nav:3d": true,
   "nav:2d": false,
   "nav:settings": false,
-  "nav:station-info": false,
+  "nav:station-info": true,
   "nav:tags": false,
   "nav:config": false,
   "nav:tags-config": false,
@@ -14,11 +14,15 @@
   "nav:general-config": false,
   "settings:io-status": false,
   "settings:prerequisite": false,
-  "settings:temperature": false,
+  "settings:temperature": true,
   "settings:alarm-time": false,
   "settings:spray-pump": false,
   "settings:drip-tray-bypass": false,
   "settings:dunking": false,
   "settings:program-selection": false,
-  "nav:plc-test": false
+  "nav:plc-test": false,
+  "nav:db-test": false,
+  "nav:part-master-config": false,
+  "nav:trend-config": false,
+  "nav:datalogger-config": true
 }

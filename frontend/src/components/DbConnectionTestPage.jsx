@@ -217,7 +217,7 @@ export default function DbConnectionTestPage({ onBack }) {
 
       <div style={{
         background: T.panelBg, borderTop: `2px solid ${T.border}`,
-        padding: '14px 28px', flexShrink: 0,
+        padding: '8px 28px', flexShrink: 0,
         display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 14, flexWrap: 'wrap',
         boxShadow: '0 -2px 10px rgba(0,0,0,0.08)',
       }}>

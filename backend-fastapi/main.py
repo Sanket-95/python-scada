@@ -20,6 +20,11 @@ frontend already expects, so the frontend needs no changes:
   POST /api/generate-app-exe         build a standalone exe of this whole app
   GET  /api/generate-app-exe/{id}/status    poll a build started above
   GET  /api/generate-app-exe/{id}/download  fetch the finished exe
+  GET/POST /api/trend-config         saved Trend kind<->table/column mapping
+  GET/POST /api/datalogger-config    saved Data Logger target table names (step 1 only, see GET_PUT_DATALOGGING.md)
+  GET  /api/trend/{id}/tail          default/"jump to live" read: the last N rows
+  GET  /api/trend/{id}/range         windowed, optimised chart data (pan/zoom to the past)
+  GET  /api/trend/{id}/latest        incremental tail read (Live polling)
   POST /api/plc-test-connection      live connect check against a real PLC
   POST /api/build-plc-test-exe       build a tiny console-only exe that just
                                       logs a handful of tags (PLC Connection
@@ -38,6 +43,7 @@ import contextlib
 import json
 import mimetypes
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -139,13 +145,21 @@ def health():
 @app.websocket("/ws")
 async def tag_stream(ws: WebSocket):
     await ws.accept()
-    # Subscribe BEFORE replaying the last batch: anything published while the
+    # Subscribe BEFORE replaying current state: anything published while the
     # replay is being sent lands in the queue instead of being missed. At worst
     # a tag shows up twice, which is harmless for a latest-value stream.
+    # Replays get_all() (every tag ever published, merged) rather than just the
+    # most recent set_many() call's batch — several independent pollers each
+    # call set_many() with their own small slice (the main PLC batch, the Part
+    # Number resolver, custom-column extras, ...), so "only the last batch" was
+    # whichever of those happened to run most recently, not the full picture. A
+    # client reconnecting right after a Part Number set_many() call used to see
+    # it; one reconnecting after the next ordinary tag batch would not, even
+    # though the value hadn't actually changed or gone away.
     queue = store.subscribe()
     disconnect = asyncio.create_task(ws.receive())  # also notices the client closing
     try:
-        for tag in store.last_batch():
+        for tag in store.get_all():
             await ws.send_text(json.dumps(tag))
 
         while True:
@@ -306,6 +320,593 @@ async def db_test_connection(cfg: DbTestRequest):
     return await asyncio.to_thread(db_client.test_connection, cfg.model_dump())
 
 
+# ── Part Master — Next Load Entry's "Part Master" page ──────────────────────
+# Full CRUD against the same SQL Server [dbo].[PartMaster] above is
+# configured for — db_client.py's list_part_master_part_numbers/
+# get_part_master/search_part_master/insert_part_master/update_part_master/
+# delete_part_master. Same savedDbConfig.json this whole file already uses
+# for the Part Number column; nothing new to configure.
+#
+# Literal-path routes (part-numbers, search) are registered BEFORE the
+# dynamic /{part_number} ones below — FastAPI/Starlette matches routes in
+# registration order, so a dynamic path registered first would swallow
+# "part-numbers"/"search" as if they were literal PartNumber values.
+
+def _db_cfg_or_503() -> dict:
+    cfg = config_store.load_json("savedDbConfig.json")
+    if not cfg or not (cfg.get("server") or "").strip():
+        raise HTTPException(status_code=503, detail="Database not configured — set it on the Database Connection Test page")
+    if db_client is None:
+        raise HTTPException(status_code=503, detail="pymssql is not installed in this backend's environment")
+    return cfg
+
+
+_NOT_NULL_COLUMN_RE = re.compile(r"Cannot insert the value NULL into column '([^']+)'")
+_INVALID_COLUMN_RE = re.compile(r"Invalid column name '([^']+)'")
+_INVALID_OBJECT_RE = re.compile(r"Invalid object name '([^']+)'")
+_FK_CONFLICT_RE = re.compile(r"conflicted with the REFERENCE constraint")
+
+
+def _part_master_error_detail(e: Exception, op: str = "save") -> str:
+    """Translates a raw pymssql/SQL Server exception into a short, safe
+    detail string — on request, the raw SQL/DB error text must never reach
+    the frontend (PartMasterPage.jsx only validates that Part Number is
+    filled in client-side; every OTHER required-ness lives as a NOT NULL
+    constraint in the real table, so a user leaving one blank hits the DB,
+    not a form check). A recognized NOT NULL violation becomes
+    "required:<column>"; a column SQL Server doesn't recognize at all
+    (someone mapped a field to a column that doesn't exist, on
+    PartMasterConfigPage.jsx) becomes "mapping:<column>" — both name the
+    actual DATABASE column (what the SQL error itself names), and the
+    frontend's friendlyMessage (config/partMaster.js) looks that column up
+    against the current field list to show its own friendly label when it
+    can. Note: a BAD mapping on a value field never actually reaches here in
+    the normal get/search/insert/update flows any more — db_client.py now
+    drops that one column and retries instead of failing outright, so only
+    the KEY column's own mapping being wrong (nothing left to fall back to)
+    still surfaces this way. A recognized FK conflict (only relevant to
+    delete) and anything else unrecognized fall back to a generic, still-safe
+    message instead of ever showing the SQL text itself. op picks that
+    fallback's wording: "save" (create/update, default), "delete", or "load"
+    (every read below — a connection drop reads here exactly like it would
+    on any write, so reads need the same treatment, not just writes)."""
+    msg = str(e)
+    m = _NOT_NULL_COLUMN_RE.search(msg)
+    if m:
+        return f"required:{m.group(1)}"
+    m = _INVALID_COLUMN_RE.search(msg)
+    if m:
+        return f"mapping:{m.group(1)}"
+    if _FK_CONFLICT_RE.search(msg):
+        return ("This part cannot be deleted — other records still depend on it."
+                if op == "delete" else "Could not save this part — check the values and try again.")
+    if op == "delete":
+        return "Could not delete this part."
+    if op == "load":
+        return "Could not load Part Master data — check the database connection and try again."
+    return "Could not save this part — check the values and try again."
+
+
+# ── Part Master field<->DB-column mapping (PartMasterConfigPage.jsx,
+# sidebar: MONITOR > Part Master Config) ────────────────────────────────────
+# The field set shown on the Part Master page, and which real
+# [dbo].[PartMaster] column each one reads/writes, is no longer fixed in
+# code — on request, a client's real table may not use these exact column
+# names, and the field set itself may need to grow. Saved into
+# userCfg.partMasterFields — a new FIELD inside savedUserConfig.json, which
+# is already one of the files exe_builder.py seeds and MASTER_CONFIG_FILES
+# exports, so (per the STANDING RULE above) this needed no change to either
+# — only a brand-new persisted FILE would.
+
+PART_MASTER_FIELDS_KEY = "partMasterFields"
+_SAFE_IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_ ]+$")
+
+
+def _part_master_fields() -> list:
+    """The saved field<->column mapping, falling back to db_client's shipped
+    default shape when nothing's been saved yet. Read fresh from disk on
+    every request — no caching — so editing the mapping takes effect
+    immediately, same as every other saved*.json-backed config in this
+    app."""
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    fields = cfg.get(PART_MASTER_FIELDS_KEY)
+    if not isinstance(fields, list) or not fields:
+        return db_client.DEFAULT_PART_MASTER_FIELDS
+    return fields
+
+
+def _part_master_key_and_fields():
+    """Splits the saved field list into (key column, [(fieldId, dbColumn),
+    ...] for every OTHER field) — the exact shape every db_client.py Part
+    Master function takes."""
+    fields = _part_master_fields()
+    key = next((f for f in fields if f.get("isKey")), fields[0])
+    key_column = (key.get("dbColumn") or "PartNumber").strip()
+    value_fields = [
+        (f["id"], (f.get("dbColumn") or f["id"]).strip())
+        for f in fields if f is not key and f.get("id")
+    ]
+    return key_column, value_fields
+
+
+@app.get("/api/part-master-config")
+async def part_master_config_get():
+    return {"fields": _part_master_fields()}
+
+
+@app.post("/api/part-master-config")
+async def part_master_config_save(request: Request):
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="body is not valid JSON")
+    fields = body.get("fields") if isinstance(body, dict) else None
+    if not isinstance(fields, list) or not fields:
+        raise HTTPException(status_code=400, detail="At least one field (the Part Number key) is required.")
+
+    cleaned = []
+    seen_ids = set()
+    key_count = 0
+    for f in fields:
+        if not isinstance(f, dict):
+            raise HTTPException(status_code=400, detail="Malformed field entry.")
+        fid = str(f.get("id") or "").strip()
+        label = str(f.get("label") or "").strip()
+        db_col = str(f.get("dbColumn") or "").strip()
+        if not fid or not label or not db_col:
+            raise HTTPException(status_code=400, detail="Every field needs a name and a database column.")
+        # Only word characters/spaces — this is interpolated straight into a
+        # SQL identifier ([col]) by db_client.py, which can't parameterize a
+        # column name the way it does a value; this closes off anything that
+        # could break out of the bracket-quoting.
+        if not _SAFE_IDENTIFIER_RE.match(db_col):
+            raise HTTPException(status_code=400, detail=f"'{db_col}' isn't a valid database column name — use only letters, numbers, underscores and spaces.")
+        if fid in seen_ids:
+            raise HTTPException(status_code=400, detail=f"Duplicate field id: {fid}")
+        seen_ids.add(fid)
+        is_key = bool(f.get("isKey"))
+        if is_key:
+            key_count += 1
+        cleaned.append({
+            "id": fid,
+            "label": label,
+            "dbColumn": db_col,
+            "type": f.get("type") if f.get("type") in ("text", "number") else "text",
+            "unit": str(f.get("unit") or "").strip(),
+            "isKey": is_key,
+        })
+    if key_count != 1:
+        raise HTTPException(status_code=400, detail="Exactly one field must be the Part Number key.")
+
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    cfg[PART_MASTER_FIELDS_KEY] = cleaned
+    config_store.write_json("savedUserConfig.json", cfg)
+    return {"ok": True, "fields": cleaned}
+
+
+@app.get("/api/part-master/part-numbers")
+async def part_master_part_numbers():
+    cfg = _db_cfg_or_503()
+    key_column, _fields = _part_master_key_and_fields()
+    try:
+        part_numbers = await asyncio.to_thread(db_client.list_part_master_part_numbers, cfg, key_column)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=_part_master_error_detail(e, op="load"))
+    return {"partNumbers": part_numbers}
+
+
+@app.get("/api/part-master/search")
+async def part_master_search(q: str):
+    cfg = _db_cfg_or_503()
+    key_column, fields = _part_master_key_and_fields()
+    try:
+        results, warnings = await asyncio.to_thread(db_client.search_part_master, cfg, key_column, fields, q)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=_part_master_error_detail(e, op="load"))
+    return {"results": results, "warnings": warnings}
+
+
+@app.post("/api/part-master")
+async def part_master_create(request: Request):
+    cfg = _db_cfg_or_503()
+    data = await request.json()
+    part_number = str((data or {}).get("PartNumber") or "").strip()
+    if not part_number:
+        raise HTTPException(status_code=400, detail="Part Number is required.")
+    data["PartNumber"] = part_number
+    key_column, fields = _part_master_key_and_fields()
+    try:
+        warnings = await asyncio.to_thread(db_client.insert_part_master, cfg, key_column, part_number, fields, data)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_part_master_error_detail(e))
+    return {"ok": True, "warnings": warnings}
+
+
+class PartMasterBulkRequest(BaseModel):
+    # Deliberately list[dict], NOT a strict per-row model — a strict model
+    # here would make pydantic validate the WHOLE batch before any row ever
+    # reaches insert_part_master_bulk, so one malformed row (e.g. stray
+    # text in a numeric column from a messy Excel file) would 422 the
+    # entire request instead of failing just that one row. Loose dicts let
+    # every row reach the DB and be judged (and reported) independently. The
+    # field set is dynamic now too, so a fixed per-row model couldn't
+    # describe it even if this weren't already the reason to avoid one.
+    rows: list[dict]
+
+
+@app.post("/api/part-master/bulk")
+async def part_master_bulk_create(req: PartMasterBulkRequest):
+    """PartMasterImportModal.jsx's Excel bulk import — one row per mapped
+    Excel data row, already built client-side from whatever column mapping
+    the user picked (manual mapping, on request, not auto-detected header
+    matching like StationParamsImportModal.jsx — PartMaster's own field set
+    may grow later, see PartMasterConfigPage.jsx)."""
+    cfg = _db_cfg_or_503()
+    key_column, fields = _part_master_key_and_fields()
+    result = await asyncio.to_thread(db_client.insert_part_master_bulk, cfg, key_column, fields, req.rows)
+    for f in result["failed"]:
+        f["error"] = _part_master_error_detail(Exception(f["error"]))
+    return result
+
+
+@app.get("/api/part-master/{part_number}")
+async def part_master_detail(part_number: str):
+    cfg = _db_cfg_or_503()
+    key_column, fields = _part_master_key_and_fields()
+    try:
+        row, warnings = await asyncio.to_thread(db_client.get_part_master, cfg, key_column, part_number, fields)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=_part_master_error_detail(e, op="load"))
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"No PartMaster row for PartNumber '{part_number}'")
+    return {"data": row, "warnings": warnings}
+
+
+@app.put("/api/part-master/{part_number}")
+async def part_master_update(part_number: str, request: Request):
+    cfg = _db_cfg_or_503()
+    data = await request.json()
+    key_column, fields = _part_master_key_and_fields()
+    try:
+        affected, warnings = await asyncio.to_thread(db_client.update_part_master, cfg, key_column, part_number, fields, data or {})
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_part_master_error_detail(e))
+    if affected == 0:
+        raise HTTPException(status_code=404, detail=f"No PartMaster row for PartNumber '{part_number}'")
+    return {"ok": True, "warnings": warnings}
+
+
+@app.delete("/api/part-master/{part_number}")
+async def part_master_delete(part_number: str):
+    cfg = _db_cfg_or_503()
+    key_column, _fields = _part_master_key_and_fields()
+    try:
+        affected = await asyncio.to_thread(db_client.delete_part_master, cfg, key_column, part_number)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_part_master_error_detail(e, op="delete"))
+    if affected == 0:
+        raise HTTPException(status_code=404, detail=f"No PartMaster row for PartNumber '{part_number}'")
+    return {"ok": True}
+
+
+# ── Trend (TrendConfigPage.jsx / TrendPage.jsx) ──────────────────────────────
+# Same savedDbConfig.json connection as Part Master above — nothing new to
+# configure there. The per-trend-kind mapping (which table, which time
+# column, which parameter columns, and whether it's "deployed" at all) lives
+# in userCfg.trendConfig — a new FIELD inside the already-exe-seeded
+# savedUserConfig.json, same as partMasterFields, so no exe_builder.py/
+# MASTER_CONFIG_FILES change is needed for this to survive into a generated
+# exe either.
+
+TREND_CONFIG_KEY = "trendConfig"
+
+
+def _trend_configs() -> list:
+    """Read fresh from disk every time (no caching) — same convention as
+    _part_master_fields(), so an edit on Trend Config takes effect on the
+    very next request."""
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    trends = cfg.get(TREND_CONFIG_KEY)
+    if not isinstance(trends, list) or not trends:
+        return db_client.DEFAULT_TREND_CONFIG
+    return trends
+
+
+def _trend_by_id(trend_id: str) -> Optional[dict]:
+    return next((t for t in _trend_configs() if t.get("id") == trend_id), None)
+
+
+def _trend_error_detail(e: Exception) -> str:
+    """Same never-leak-raw-SQL translation as _part_master_error_detail,
+    plus a bad TABLE name (Part Master never has this problem — its table
+    is fixed in code; Trend's is user-configured per kind)."""
+    msg = str(e)
+    m = _INVALID_OBJECT_RE.search(msg)
+    if m:
+        return f"Table '{m.group(1)}' was not found — check the Database/Table fields on Trend Config."
+    m = _INVALID_COLUMN_RE.search(msg)
+    if m:
+        return f"Column '{m.group(1)}' was not found — check the Time Column (or a parameter's Database Column) on Trend Config."
+    return "Could not load trend data — check the database connection and the mapping on Trend Config."
+
+
+@app.get("/api/trend-config")
+async def trend_config_get():
+    return {"trends": _trend_configs()}
+
+
+@app.post("/api/trend-config")
+async def trend_config_save(request: Request):
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="body is not valid JSON")
+    trends = body.get("trends") if isinstance(body, dict) else None
+    if not isinstance(trends, list) or not trends:
+        raise HTTPException(status_code=400, detail="At least one trend definition is required.")
+
+    cleaned = []
+    seen_ids = set()
+    for t in trends:
+        if not isinstance(t, dict):
+            raise HTTPException(status_code=400, detail="Malformed trend entry.")
+        tid = str(t.get("id") or "").strip()
+        label = str(t.get("label") or "").strip()
+        if not tid or not label:
+            raise HTTPException(status_code=400, detail="Every trend needs an id and a label.")
+        if tid in seen_ids:
+            raise HTTPException(status_code=400, detail=f"Duplicate trend id: {tid}")
+        seen_ids.add(tid)
+        enabled = bool(t.get("enabled"))
+        database = str(t.get("database") or "").strip()
+        table = str(t.get("table") or "").strip()
+        time_col = str(t.get("timeColumn") or "").strip() or "LocalCol"
+        # Every identifier here is interpolated straight into a SQL
+        # identifier by db_client.py (can't parameterize a table/column
+        # NAME the way a value is parameterized) — same whitelist Part
+        # Master's own dbColumn mapping already uses.
+        for name, val in (("Database", database), ("Table", table), ("Time Column", time_col)):
+            if val and not _SAFE_IDENTIFIER_RE.match(val):
+                raise HTTPException(status_code=400, detail=f"'{val}' isn't a valid {name} — use only letters, numbers, underscores and spaces.")
+        params = t.get("parameters") if isinstance(t.get("parameters"), list) else []
+        cleaned_params = []
+        seen_param_ids = set()
+        for p in params:
+            if not isinstance(p, dict):
+                continue
+            pid = str(p.get("id") or "").strip()
+            plabel = str(p.get("label") or "").strip()
+            pcol = str(p.get("dbColumn") or "").strip()
+            if not pid or not plabel or not pcol:
+                continue
+            if not _SAFE_IDENTIFIER_RE.match(pcol):
+                raise HTTPException(status_code=400, detail=f"'{pcol}' isn't a valid database column name — use only letters, numbers, underscores and spaces.")
+            if pid in seen_param_ids:
+                continue
+            seen_param_ids.add(pid)
+            cleaned_params.append({"id": pid, "label": plabel, "dbColumn": pcol})
+        if enabled and (not table or not cleaned_params):
+            raise HTTPException(status_code=400, detail=f"'{label}' is marked deployed but has no table or no parameters configured yet.")
+        cleaned.append({
+            "id": tid, "label": label, "enabled": enabled,
+            "database": database, "table": table, "timeColumn": time_col,
+            "parameters": cleaned_params,
+        })
+
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    cfg[TREND_CONFIG_KEY] = cleaned
+    config_store.write_json("savedUserConfig.json", cfg)
+    return {"ok": True, "trends": cleaned}
+
+
+# ── Data Logger Config — the GET/PUT wagon-event data logger's config
+# surface (see GET_PUT_DATALOGGING.md; the actual engine is datalogger.py).
+# Same new-FIELD-inside-savedUserConfig shape as trendConfig/
+# partMasterFields, so no exe_builder.py/MASTER_CONFIG_FILES change is
+# needed for this to survive into a generated exe either. `createTableSql`
+# is pure reference text, never executed by this app — no identifier
+# validation needed on it, unlike database/tableName below (those get
+# interpolated into SQL identifiers by datalogger.py, same reasoning as
+# every other table/column name in this app).
+DATALOGGER_CONFIG_KEY = "dataLoggerConfig"
+
+
+def _datalogger_enabled() -> bool:
+    """Mirrors pageSelection.js's own isPageEnabled semantics exactly
+    (missing from the saved selection = enabled, only an explicit `false`
+    disables it) — reusing the Data Logger Config page's own id
+    ('nav:datalogger-config') as the gate for whether the REAL background
+    worker runs at all, not just that config page's sidebar visibility.
+    Checked once at startup (main.py's `__main__` block), not per-request —
+    starting/stopping the worker process isn't something to redo on every
+    page load."""
+    selection = config_store.load_json("savedPageSelection.json") or {}
+    return selection.get("nav:datalogger-config") is not False
+
+
+def _datalogger_config() -> dict:
+    """Read fresh from disk every time (no caching) — same convention as
+    _trend_configs()/_part_master_fields(), so an edit here takes effect
+    immediately. Returns {"tables": [...], "loadStation": int,
+    "unloadStation": int} — datalogger.py reads this exact same shape
+    straight off disk itself (it isn't an HTTP client), so this helper and
+    datalogger.py's own loader must stay in agreement if this shape ever
+    changes again."""
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    saved = cfg.get(DATALOGGER_CONFIG_KEY)
+    saved = saved if isinstance(saved, dict) else {}
+    tables = saved.get("tables")
+    if not isinstance(tables, list) or not tables:
+        tables = db_client.DEFAULT_DATALOGGER_TABLES
+    load_station = saved.get("loadStation")
+    unload_station = saved.get("unloadStation")
+    return {
+        "tables": tables,
+        "loadStation": load_station if isinstance(load_station, int) else db_client.DEFAULT_LOAD_STATION,
+        "unloadStation": unload_station if isinstance(unload_station, int) else db_client.DEFAULT_UNLOAD_STATION,
+    }
+
+
+@app.get("/api/datalogger-config")
+async def datalogger_config_get():
+    return _datalogger_config()
+
+
+@app.post("/api/datalogger-config")
+async def datalogger_config_save(request: Request):
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="body is not valid JSON")
+    tables = body.get("tables") if isinstance(body, dict) else None
+    if not isinstance(tables, list) or not tables:
+        raise HTTPException(status_code=400, detail="At least one table definition is required.")
+
+    cleaned = []
+    seen_ids = set()
+    for t in tables:
+        if not isinstance(t, dict):
+            raise HTTPException(status_code=400, detail="Malformed table entry.")
+        tid = str(t.get("id") or "").strip()
+        label = str(t.get("label") or "").strip()
+        if not tid or not label:
+            raise HTTPException(status_code=400, detail="Every table needs an id and a label.")
+        if tid in seen_ids:
+            raise HTTPException(status_code=400, detail=f"Duplicate table id: {tid}")
+        seen_ids.add(tid)
+        description = str(t.get("description") or "").strip()
+        database = str(t.get("database") or "").strip()
+        table_name = str(t.get("tableName") or "").strip()
+        create_table_sql = str(t.get("createTableSql") or "")
+        for name, val in (("Database", database), ("Table Name", table_name)):
+            if val and not _SAFE_IDENTIFIER_RE.match(val):
+                raise HTTPException(status_code=400, detail=f"'{val}' isn't a valid {name} — use only letters, numbers, underscores and spaces.")
+        cleaned.append({
+            "id": tid, "label": label, "description": description,
+            "database": database, "tableName": table_name, "createTableSql": create_table_sql,
+        })
+
+    try:
+        load_station = int(body.get("loadStation"))
+        unload_station = int(body.get("unloadStation"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Load Station # and Unload Station # must be whole numbers.")
+    if load_station == unload_station:
+        raise HTTPException(status_code=400, detail="Load Station # and Unload Station # must be different.")
+
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    cfg[DATALOGGER_CONFIG_KEY] = {"tables": cleaned, "loadStation": load_station, "unloadStation": unload_station}
+    config_store.write_json("savedUserConfig.json", cfg)
+    return {"ok": True, "tables": cleaned, "loadStation": load_station, "unloadStation": unload_station}
+
+
+def _trend_cfg_or_404(trend_id: str, require_enabled: bool = True) -> dict:
+    t = _trend_by_id(trend_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail=f"Unknown trend '{trend_id}'")
+    if require_enabled and not t.get("enabled"):
+        raise HTTPException(status_code=409, detail=f"Trend '{t.get('label', trend_id)}' is not deployed — enable it on Trend Config.")
+    return t
+
+
+def _trend_selected_params(t: dict, params_qs: Optional[str]) -> list:
+    all_params = [(p["id"], p["dbColumn"]) for p in t.get("parameters", [])]
+    if not params_qs:
+        return all_params
+    wanted = {p.strip() for p in params_qs.split(",") if p.strip()}
+    return [(pid, col) for pid, col in all_params if pid in wanted]
+
+
+def _rows_to_trend_points(rows, cols) -> list:
+    points = []
+    for row in rows:
+        t = row[0]
+        point = {"t": t.isoformat() if hasattr(t, "isoformat") else str(t)}
+        for (fid, _c), v in zip(cols, row[1:]):
+            point[fid] = v
+        points.append(point)
+    return points
+
+
+def _parse_trend_dt(s: str, field: str) -> str:
+    s = (s or "").strip()
+    if not s:
+        raise HTTPException(status_code=400, detail=f"'{field}' is required")
+    return s
+
+
+@app.get("/api/trend/{trend_id}/tail")
+async def trend_tail(trend_id: str, params: Optional[str] = None, limit: int = 500):
+    """The default/"jump to live" read — literally the last `limit` rows,
+    see db_client.query_trend_tail's own docstring for why this replaced the
+    old bounds-then-range round trip (a separate `/bounds` endpoint that
+    found "latest" via its own query, then a second `/range` fetch for the
+    window around it — removed along with this, see git history if that
+    shape is ever needed again). `/range` stays as it is for everything
+    else (pan/zoom to an explicit past window, which this single-tail shape
+    can't serve)."""
+    cfg = _db_cfg_or_503()
+    t = _trend_cfg_or_404(trend_id)
+    columns = _trend_selected_params(t, params)
+    limit = max(1, min(int(limit or 500), 5000))
+    try:
+        rows, cols, warnings = await asyncio.to_thread(
+            db_client.query_trend_tail, cfg, t.get("database") or None, t["table"], t["timeColumn"],
+            columns, limit,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=_trend_error_detail(e))
+    return {
+        "points": _rows_to_trend_points(rows, cols),
+        "columns": [fid for fid, _c in cols],
+        "warnings": warnings,
+    }
+
+
+@app.get("/api/trend/{trend_id}/range")
+async def trend_range(trend_id: str, start: str, end: str, params: Optional[str] = None, maxPoints: int = 1500):
+    cfg = _db_cfg_or_503()
+    t = _trend_cfg_or_404(trend_id)
+    start = _parse_trend_dt(start, "start")
+    end = _parse_trend_dt(end, "end")
+    columns = _trend_selected_params(t, params)
+    max_points = max(50, min(int(maxPoints or 1500), 5000))
+    try:
+        rows, cols, warnings, total = await asyncio.to_thread(
+            db_client.query_trend_range, cfg, t.get("database") or None, t["table"], t["timeColumn"],
+            columns, start, end, max_points,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=_trend_error_detail(e))
+    return {
+        "points": _rows_to_trend_points(rows, cols),
+        "columns": [fid for fid, _c in cols],
+        "warnings": warnings,
+        "totalRows": total,
+        "downsampled": total > max_points,
+    }
+
+
+@app.get("/api/trend/{trend_id}/latest")
+async def trend_latest(trend_id: str, since: str, params: Optional[str] = None, limit: int = 1000):
+    cfg = _db_cfg_or_503()
+    t = _trend_cfg_or_404(trend_id)
+    since = _parse_trend_dt(since, "since")
+    columns = _trend_selected_params(t, params)
+    try:
+        rows, cols, warnings = await asyncio.to_thread(
+            db_client.query_trend_latest, cfg, t.get("database") or None, t["table"], t["timeColumn"],
+            columns, since, max(1, min(int(limit or 1000), 2000)),
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=_trend_error_detail(e))
+    return {
+        "points": _rows_to_trend_points(rows, cols),
+        "columns": [fid for fid, _c in cols],
+        "warnings": warnings,
+    }
+
+
 # ── App Builder — package this whole app (frontend + backend) as one exe ──────
 
 @app.post("/api/generate-app-exe")
@@ -412,10 +1013,55 @@ if _dist.is_dir():
 
 
 if __name__ == "__main__":
+    # The data logger's own worker mode — see datalogger.py's module
+    # docstring and restart_worker() below. Checked FIRST, before any
+    # uvicorn/FastAPI import: this process never serves the web app or the
+    # PLC tag WebSocket, it's purely the GET/PUT event logger, spawned as a
+    # separate, fully detached process so it survives the main app's own
+    # console/website being closed.
+    if "--datalogger-worker" in sys.argv:
+        import datalogger
+        if not _datalogger_enabled():
+            # Closes the one loophole restart_worker()/stop_worker() can't:
+            # someone (or something) launching this flag directly even
+            # though Data Logger Config is unchecked in App Builder.
+            print("[LOGGER] Data Logger is disabled (App Builder's \"Data Logger Config\" "
+                  "is unchecked) — worker exiting without starting.", flush=True)
+            sys.exit(0)
+        datalogger.run_forever()
+        sys.exit(0)
+
     import threading
     import webbrowser
 
     import uvicorn
+
+    import datalogger
+
+    # Data Logger only actually runs when its App Builder checkbox ("Data
+    # Logger Config", nav:datalogger-config — same page id used for the
+    # config screen's own sidebar visibility) is selected — on request:
+    # unlike every other background bit in this app (PLC polling, the tag
+    # WebSocket, ...), this one has a real side effect (writing to the
+    # plant's own database), so it should be something a build deliberately
+    # opts into, not always-on. Same "missing from the saved selection =
+    # enabled" default as pageSelection.js's own isPageEnabled, so builds
+    # saved before this flag existed still start it (opt-OUT, not
+    # opt-in, for anyone already relying on it).
+    if _datalogger_enabled():
+        # Every normal start (manual double-click today; any future
+        # auto-start the same way) stops whatever worker this app started
+        # last time (if still running) and spawns a fresh one — see
+        # restart_worker()'s own docstring for why this is safe to call
+        # unconditionally here: it's best-effort, has its own short
+        # timeouts, and never raises, so it can't delay or break the main
+        # app's own startup below.
+        datalogger.restart_worker()
+    else:
+        # Still worth cleaning up: a worker started by an EARLIER build
+        # that had this enabled must not keep running forever just because
+        # THIS build turned it off.
+        datalogger.stop_worker()
 
     # 127.0.0.1 by default: tag ingestion is unauthenticated, so opening it to
     # the LAN should be a deliberate choice (HOST=0.0.0.0), not the default.

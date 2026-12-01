@@ -10,6 +10,12 @@ import ConfigPanel from './ConfigPanel';
 import TankTagsPage from './TankTagsPage';
 import WagonTagsPage from './WagonTagsPage';
 import TagMonitorPage from './TagMonitorPage';
+import NextLoadEntryPage from './NextLoadEntryPage';
+import TrendPage from './TrendPage';
+import TrendConfigPage from './TrendConfigPage';
+import DataLoggerConfigPage from './DataLoggerConfigPage';
+import PartMasterPage from './PartMasterPage';
+import PartMasterConfigPage from './PartMasterConfigPage';
 import StationInfoPage from './StationInfoPage';
 import StationColumnConfigPage, { DEFAULT_STATION_COLS } from './StationColumnConfigPage';
 import StationNamesConfigPage, { buildNamesArray } from './StationNamesConfigPage';
@@ -1414,9 +1420,14 @@ const NAV = [
   { id: '3d',            icon: '⬡', label: '3D View'       },
   { id: '2d',            icon: '▦', label: '2D View'       },
   { id: 'settings',      icon: '☰', label: 'Settings'      },
-  { type: 'sep', label: 'MONITOR' },
+  { type: 'sep', label: 'CONFIGS' },
   { id: 'station-info',  icon: '⊡', label: 'StationWise Info' },
+  { id: 'next-load-entry', icon: '⏭', label: 'Next Load Entry' },
   { id: 'tags',          icon: '◉', label: 'Tag Monitor'   },
+  { id: 'part-master-config', icon: '⚒', label: 'Part Master Config' },
+  { id: 'trend',              icon: '📈', label: 'Trend' },
+  { id: 'trend-config',       icon: '⚙', label: 'Trend Config' },
+  { id: 'datalogger-config',  icon: '🗄', label: 'Data Logger Config' },
   // Sequence requested: System Config, Tank Partitions, Cross Trolley,
   // Wagon Location Tags, Mimic Page Config, Station Info — labels renamed
   // to match what each page actually configures (was e.g. "Tank Tags" for
@@ -1452,14 +1463,14 @@ const NAV = [
 // selectable item stays (see isPageEnabled's default-enabled-if-missing
 // rule). A separator with nothing left under it is dropped too, rather than
 // left dangling.
-// Which scene view to show on first load — '2d' when it's enabled (keeps
-// today's default everywhere that hasn't changed it), otherwise whichever
-// view actually IS enabled. Previously this was hardcoded to '2d' no matter
-// what, so a build with only "3D View" selected on the App Builder page
-// still opened on 2D even though it wasn't in the sidebar at all.
-const VIEW_IDS = ['2d', '3d'];
+// Which scene view to show on first load — '3d' when it's enabled (the
+// default landing page, on request), otherwise whichever view actually IS
+// enabled. Previously this was hardcoded to one view no matter what, so a
+// build with only the OTHER view selected on the App Builder page still
+// opened on the disabled one even though it wasn't in the sidebar at all.
+const VIEW_IDS = ['3d', '2d'];
 function initialView(selection) {
-  return VIEW_IDS.find(id => isPageEnabled(selection, `nav:${id}`)) ?? '2d';
+  return VIEW_IDS.find(id => isPageEnabled(selection, `nav:${id}`)) ?? '3d';
 }
 
 function filterNav(nav, selection, isFrozen) {
@@ -1711,6 +1722,35 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen }
   // saved together from that page's one Save button.
   const handleSaveStationExtra = (newCols, newAddrs, newOrder) => {
     const newCfg = { ...userCfgRef.current, stationExtraCols: newCols, stationExtraValues: newAddrs, stationColOrder: newOrder };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
+  // A Settings sub-screen's own per-station address fields (e.g. Temperature
+  // screen's Low/High Set Point — see getSettingsFieldAddress/
+  // setSettingsFieldAddress in tagConfig.js). Each such screen computes its
+  // own updated settingsFieldAddresses via setSettingsFieldAddress and passes
+  // the whole object back here, same whole-object-replace shape as every
+  // other handleSave* in this component.
+  const settingsFieldAddresses = useMemo(() => userCfg.settingsFieldAddresses || {}, [userCfg]);
+
+  const handleSaveSettingsFieldAddresses = newSettingsFieldAddresses => {
+    const newCfg = { ...userCfgRef.current, settingsFieldAddresses: newSettingsFieldAddresses };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
+  // That same settings field's own data type (one per field, shared by every
+  // station's address for it — see getSettingsFieldType/setSettingsFieldType
+  // in tagConfig.js), a separate userCfg key from the addresses themselves.
+  const settingsFieldTypes = useMemo(() => userCfg.settingsFieldTypes || {}, [userCfg]);
+
+  const handleSaveSettingsFieldTypes = newSettingsFieldTypes => {
+    const newCfg = { ...userCfgRef.current, settingsFieldTypes: newSettingsFieldTypes };
     userCfgRef.current = newCfg;
     saveUserConfig(newCfg);
     saveUserConfigToFile(newCfg);
@@ -2363,6 +2403,30 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen }
               onBack={() => setView(lastSceneView)}
             />
           )}
+          {view === 'next-load-entry' && (
+            <NextLoadEntryPage
+              onBack={() => setView(lastSceneView)}
+              onNavigateToPartMaster={() => navigate('part-master')}
+            />
+          )}
+          {view === 'part-master' && (
+            <PartMasterPage
+              onNavigateToNextLoadEntry={() => navigate('next-load-entry')}
+              onNavigateToConfig={() => navigate('part-master-config')}
+            />
+          )}
+          {view === 'part-master-config' && (
+            <PartMasterConfigPage onBack={() => setView(lastSceneView)} />
+          )}
+          {view === 'trend' && (
+            <TrendPage onBack={() => setView(lastSceneView)} />
+          )}
+          {view === 'trend-config' && (
+            <TrendConfigPage onBack={() => setView(lastSceneView)} />
+          )}
+          {view === 'datalogger-config' && (
+            <DataLoggerConfigPage onBack={() => setView(lastSceneView)} />
+          )}
           {view === 'station-cols' && (
             <StationColumnConfigPage
               colConfig={stationColCfg}
@@ -2410,6 +2474,22 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen }
                 stationNames: buildNamesArray(stationNames, simCfg.tracks.reduce((n, t) => n + t.stations.length, 0)),
                 grpcTags,
                 grpcConnected,
+                // A deployed exe's operator only needs the live reading, not
+                // the address/data-type config widgets — those are a one-time
+                // setup step done here in the dev app before building. See
+                // TemperatureSettingsPage.jsx's isFrozen-gated render.
+                isFrozen,
+                // Shared station-parameter entities (e.g. Actual Temperature) —
+                // a Settings sub-screen edits the exact same userCfg.stationParams
+                // Name Config / Column Config do, via the same tagConfig.js helpers.
+                stationParams,
+                onSaveStationParams: handleSaveStationParams,
+                // Settings sub-screens' own per-station address fields (e.g.
+                // Temperature's Low/High Set Point) — see tagConfig.js.
+                settingsFieldAddresses,
+                onSaveSettingsFieldAddresses: handleSaveSettingsFieldAddresses,
+                settingsFieldTypes,
+                onSaveSettingsFieldTypes: handleSaveSettingsFieldTypes,
               }}
             />
           )}

@@ -21,10 +21,37 @@ export const PAGE_CATALOG = [
     ],
   },
   {
-    group: 'MONITOR',
+    // Renamed from 'MONITOR' on request — same group, same pages, just a
+    // different label (both here and the sidebar's own NAV separator in
+    // WagonScada3D.jsx must stay in sync, same as any other sep label).
+    group: 'CONFIGS',
     pages: [
       { id: 'nav:station-info', label: 'StationWise Info' },
+      // Part Master (PartMasterPage.jsx) is a CHILD of this page — reachable
+      // only via its own "Part Master" button, no sidebar entry or
+      // checkbox of its own (on request: one checkbox should build both).
+      // Unchecking 'nav:next-load-entry' already removes both from a
+      // generated exe: the sidebar item disappears (filterNav), so there's
+      // no way in to click that button at all. Don't add a separate
+      // 'nav:part-master' entry here — that would let it be selected
+      // independently, which breaks this intentional parent/child shape.
+      { id: 'nav:next-load-entry', label: 'Next Load Entry' },
       { id: 'nav:tags', label: 'Tag Monitor' },
+      // Independently selectable (unlike Part Master's own display page
+      // above) — this is a normal config screen, same as any CONFIGURE
+      // page, just grouped under CONFIGS since it's Part Master's own
+      // settings. Maps PartMasterPage.jsx's fields to real DB columns; see
+      // PartMasterConfigPage.jsx's header comment for the full picture.
+      { id: 'nav:part-master-config', label: 'Part Master Config' },
+      { id: 'nav:trend', label: 'Trend' },
+      // Independently selectable, same reasoning as Part Master Config
+      // above — a normal config screen, not reachable only through
+      // another page's own button.
+      { id: 'nav:trend-config', label: 'Trend Config' },
+      // Independently selectable, same reasoning as Trend Config above —
+      // config surface only right now (which tables the eventual GET/PUT
+      // data logger will write to), no event-logging code behind it yet.
+      { id: 'nav:datalogger-config', label: 'Data Logger Config' },
     ],
   },
   {

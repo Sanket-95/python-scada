@@ -4,3 +4,9 @@ __pycache__/
 .pytest_cache/
 builds/
 test_builds/
+
+# Data Logger worker runtime output — operational, not config to version.
+logs/
+datalog/
+*.pid
+wagon_tags_cache.json

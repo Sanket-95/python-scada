@@ -1,9 +1,10 @@
 """In-memory tag store + fan-out to WebSocket subscribers.
 
-Replaces dotnet-grpc's TagStore (SetMany / GetAll / GetLastBatch / Subscribe)
-with the same semantics: names are case-insensitive, the most recent batch is
-kept so a client that (re)connects late immediately gets the last published
-message instead of waiting for the next change.
+Replaces dotnet-grpc's TagStore (SetMany / GetAll / Subscribe) with the same
+semantics: names are case-insensitive, and every tag ever published is kept
+(get_all()) so a client that (re)connects late immediately gets a full,
+current snapshot instead of waiting for the next change to that particular
+tag.
 """
 
 import asyncio
@@ -20,7 +21,6 @@ def _now() -> str:
 class TagStore:
     def __init__(self) -> None:
         self._tags: dict[str, dict] = {}
-        self._last_batch: list[dict] = []
         self._subscribers: set[asyncio.Queue] = set()
 
     def set_many(self, items) -> list[dict]:
@@ -30,17 +30,12 @@ class TagStore:
             tag = {"name": name, "value": str(value), "unit": unit or "", "timestamp": _now()}
             self._tags[name.lower()] = tag
             batch.append(tag)
-        if batch:
-            self._last_batch = batch
-            for tag in batch:
-                self._publish(tag)
+        for tag in batch:
+            self._publish(tag)
         return batch
 
     def get_all(self) -> list[dict]:
         return sorted(self._tags.values(), key=lambda t: t["name"].lower())
-
-    def last_batch(self) -> list[dict]:
-        return list(self._last_batch)
 
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_LIMIT)

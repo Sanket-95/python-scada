@@ -209,6 +209,41 @@ def _station_extra_col_tags(saved_cfg: dict) -> list[tuple[str, str, str]]:
     return out
 
 
+def settings_field_tag_name(page_id, field_id, station_id) -> str:
+    """The published tag NAME for one Settings sub-screen's own per-station
+    address field (e.g. the Temperature screen's Low/High Set Point) — same
+    per-station address-column shape as station_extra_col_tag_name, but
+    scoped under its own settingsFieldAddresses structure rather than the
+    generic Column Config "+Add Column" one, since a Settings screen's own
+    fields are fixed by that screen's design (declared once in its own
+    component), not user-named. Shared convention with the frontend
+    (TemperatureSettingsPage.jsx and any later Settings sub-screen built the
+    same way), which must look values up under this exact name."""
+    return f"STATION_{station_id}_SET_{page_id}_{field_id}"
+
+
+def _settings_field_tags(saved_cfg: dict) -> list[tuple[str, str, str]]:
+    """[(tagName, plcAddress, dataType), ...] for every Settings sub-screen's
+    configured per-station address field that has an address set. dataType
+    is ONE per (pageId, fieldId) — same shared-by-column, not per-station,
+    shape as a Column Config "+Add Column" column's dataType — sourced from
+    saved_cfg["settingsFieldTypes"][pageId][fieldId], user-editable via a
+    dropdown in that field's column header (TemperatureSettingsPage.jsx);
+    defaults to "int16" when never set, same default the frontend's
+    getSettingsFieldType (tagConfig.js) falls back to."""
+    field_types = saved_cfg.get("settingsFieldTypes") or {}
+    out = []
+    for page_id, fields in (saved_cfg.get("settingsFieldAddresses") or {}).items():
+        page_types = field_types.get(page_id) or {}
+        for field_id, addrs in (fields or {}).items():
+            dtype = page_types.get(field_id) or "int16"
+            for station_id, address in (addrs or {}).items():
+                addr = (address or "").strip()
+                if addr:
+                    out.append((settings_field_tag_name(page_id, field_id, station_id), addr, dtype))
+    return out
+
+
 # ── Part Number column — wagon event tags + a DB lookup ───────────────────
 # Each wagon logs its last Get/Put event: which station, what load, and
 # when. A Put (not Get) carries a load identity worth looking up — see
@@ -371,6 +406,7 @@ def _poll_once(store: TagStore) -> None:
             + _station_param_tags(user_cfg)
             + _load_number_tags(user_cfg)
             + _station_extra_col_tags(user_cfg)
+            + _settings_field_tags(user_cfg)
             + _wagon_part_number_source_tags(user_cfg))
     if not tags:
         return

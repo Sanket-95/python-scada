@@ -172,6 +172,20 @@ export function setStationParamAddress(stationParams, stationId, kind, address) 
   return { ...stationParams, [stationId]: entries };
 }
 
+// Companion to setStationParamAddress above — edits the same entry's `type`
+// instead of its `address` (e.g. a Settings screen's per-station type
+// dropdown for a shared entity like Actual Temperature).
+export function setStationParamType(stationParams, stationId, kind, type) {
+  const entries = (stationParams[stationId] || []).slice();
+  const index = entries.findIndex(e => e.label === kind);
+  if (index === -1) {
+    entries.push({ label: kind, address: '', type, unit: '' });
+  } else {
+    entries[index] = { ...entries[index], type };
+  }
+  return { ...stationParams, [stationId]: entries };
+}
+
 // ── Station Load Number tag ───────────────────────────────────────────────────
 // One dedicated PLC address per station (always int16, not user-selectable),
 // separate from the flexible stationParams list. Source of truth:
@@ -247,6 +261,58 @@ export function orderStationColumns(order, extraCols, paramColIds = []) {
     .filter(id => known.has(id));
   const missing = allIds.filter(id => !base.includes(id));
   return [...base, ...missing];
+}
+
+// ── Settings sub-screens' own manually-configured per-station address fields ──
+// A Settings sub-screen (Temperature, and later Alarm Time / Spray Pump /
+// Drip Tray Bypass / Dunking / Program Selection — see settingsPages.js) can
+// declare its own fixed set of per-station address fields (e.g. Temperature's
+// Low/High Set Point) — NOT user-named like Column Config's "+Add Column",
+// since the field list itself is part of that screen's own design, fixed in
+// its component code, not typed in by the user. This is a DIFFERENT thing
+// from a station parameter kind (PARAM_KINDS, e.g. Actual Temperature): a
+// kind is a single shared entity whose one address is reused everywhere it
+// appears (Name Config, Column Config, tooltips, and now a Settings screen,
+// all editing the same userCfg.stationParams via findStationParamEntry /
+// setStationParamAddress above) — a settings field is specific to its own
+// screen, its own address, never shared. Source of truth:
+// userCfg.settingsFieldAddresses -> {pageId: {fieldId: {stationId: address}}}.
+// Published as STATION_<id>_SET_<pageId>_<fieldId> — see
+// settings_field_tag_name in plc_publisher.py, which both ends must agree on.
+export function getSettingsFieldAddress(settingsFieldAddresses, pageId, fieldId, stationId) {
+  return settingsFieldAddresses?.[pageId]?.[fieldId]?.[stationId] || '';
+}
+
+// Upserts (pageId, fieldId, stationId) -> address without disturbing any
+// other page/field/station entry — same immutable-nested-merge shape as
+// setStationParamAddress above.
+export function setSettingsFieldAddress(settingsFieldAddresses, pageId, fieldId, stationId, address) {
+  const byPage = settingsFieldAddresses || {};
+  const byField = byPage[pageId] || {};
+  const byStation = byField[fieldId] || {};
+  return {
+    ...byPage,
+    [pageId]: { ...byField, [fieldId]: { ...byStation, [stationId]: address } },
+  };
+}
+
+// Each settings field's own data type (e.g. Low/High Set Point) — ONE per
+// (pageId, fieldId), shared by every station's address for that field, same
+// as a Column Config "+Add Column" column's own `dataType` (per-column, not
+// per-row — unlike the address itself, which is per-station). User-editable
+// via a dropdown in that field's column header, same TAG_DATA_TYPES list as
+// every other data-type choice in the app. Source of truth:
+// userCfg.settingsFieldTypes -> {pageId: {fieldId: dataType}}; defaults to
+// 'int16' when never set (see plc_publisher.py's _settings_field_tags,
+// which both ends must default the same way).
+export function getSettingsFieldType(settingsFieldTypes, pageId, fieldId) {
+  return settingsFieldTypes?.[pageId]?.[fieldId] || 'int16';
+}
+
+export function setSettingsFieldType(settingsFieldTypes, pageId, fieldId, dataType) {
+  const byPage = settingsFieldTypes || {};
+  const byField = byPage[pageId] || {};
+  return { ...byPage, [pageId]: { ...byField, [fieldId]: dataType } };
 }
 
 // Returns { lineLabel, wagons: [{id, wagonIdx}] } groups for display

@@ -3,7 +3,7 @@ import { PAGE_CATALOG, ALL_PAGE_IDS } from '../config/pageCatalog';
 import {
   loadPageSelection, savePageSelection,
   loadPageSelectionFromServer, savePageSelectionToServer,
-  isPageEnabled, pruneToCatalog,
+  isPageEnabled, isSettingsMenuForced, pruneToCatalog,
 } from '../config/pageSelection';
 import { loadPlcConfigFromServer, hasPlcConfig } from '../config/plcConfig';
 
@@ -234,19 +234,28 @@ export default function AppBuilderPage({ onNavigateToPlcTest }) {
                 <div style={{ fontSize: 11, fontWeight: 700, color: T.accent, letterSpacing: 1.2, marginBottom: 4 }}>
                   {group.group}
                 </div>
-                {group.pages.map(page => (
-                  <label key={page.id} style={{
-                    display: 'flex', alignItems: 'center', gap: 10, padding: '5px 6px',
-                    borderRadius: 6, cursor: 'pointer', fontSize: 12.5, color: T.textWh,
-                  }}>
-                    <input
-                      type="checkbox" checked={isPageEnabled(selection, page.id)}
-                      onChange={() => toggle(page.id)}
-                      style={{ width: 15, height: 15, accentColor: T.accent, cursor: 'pointer', flexShrink: 0 }}
-                    />
-                    {page.label}
-                  </label>
-                ))}
+                {group.pages.map(page => {
+                  // "Settings (menu)" is the sidebar's only route to every
+                  // Settings sub-screen below — locked ON (and explained)
+                  // the moment any one of them is selected, so a sub-screen
+                  // can never end up configured-but-unreachable in the
+                  // generated exe. See isSettingsMenuForced/isPageEnabled.
+                  const forced = page.id === 'nav:settings' && isSettingsMenuForced(selection);
+                  return (
+                    <label key={page.id} title={forced ? 'Required — at least one Settings sub-screen is selected below' : undefined} style={{
+                      display: 'flex', alignItems: 'center', gap: 10, padding: '5px 6px',
+                      borderRadius: 6, cursor: forced ? 'default' : 'pointer', fontSize: 12.5,
+                      color: forced ? T.textDim : T.textWh,
+                    }}>
+                      <input
+                        type="checkbox" checked={isPageEnabled(selection, page.id)} disabled={forced}
+                        onChange={() => toggle(page.id)}
+                        style={{ width: 15, height: 15, accentColor: T.accent, cursor: forced ? 'default' : 'pointer', flexShrink: 0 }}
+                      />
+                      {page.label}{forced && ' (required)'}
+                    </label>
+                  );
+                })}
               </div>
             ))}
           </div>
@@ -273,7 +282,7 @@ export default function AppBuilderPage({ onNavigateToPlcTest }) {
 
       <div style={{
         background: T.panelBg, borderTop: `2px solid ${T.border}`,
-        padding: '14px 28px', flexShrink: 0,
+        padding: '8px 28px', flexShrink: 0,
         display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 14, flexWrap: 'wrap',
         boxShadow: '0 -2px 10px rgba(0,0,0,0.08)',
       }}>

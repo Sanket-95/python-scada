@@ -1,0 +1,54 @@
+<svg width="1920" height="1080" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="band1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0D47A1"/>
+      <stop offset="55%" stop-color="#1565C0"/>
+      <stop offset="100%" stop-color="#1E88E5"/>
+    </linearGradient>
+    <linearGradient id="band2" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1976D2"/>
+      <stop offset="100%" stop-color="#64B5F6"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F0F2F6" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#F0F2F6" stop-opacity="1"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="#F0F2F6"/>
+
+  <!-- Bold diagonal band, top-right -->
+  <path d="M1920,0 L1920,560 C1680,660 1480,420 1260,420 C1060,420 980,250 1120,0 Z" fill="url(#band1)" opacity="0.92"/>
+  <path d="M1920,140 L1920,1080 L1380,1080 C1300,900 1480,760 1620,650 C1760,540 1840,320 1920,140 Z" fill="url(#band2)" opacity="0.55"/>
+
+  <!-- Matching smaller band, bottom-left -->
+  <path d="M0,1080 L0,700 C180,600 340,760 540,710 C720,665 800,860 700,1080 Z" fill="url(#band1)" opacity="0.18"/>
+
+  <!-- Circuit / network motif inside the top-right band -->
+  <g stroke="#FFFFFF" stroke-width="1.6" fill="none" opacity="0.4">
+    <line x1="1430" y1="120" x2="1560" y2="200"/>
+    <line x1="1560" y1="200" x2="1700" y2="150"/>
+    <line x1="1560" y1="200" x2="1600" y2="330"/>
+    <line x1="1430" y1="120" x2="1750" y2="90"/>
+    <line x1="1600" y1="330" x2="1760" y2="380"/>
+  </g>
+  <g fill="#FFFFFF" opacity="0.85">
+    <circle cx="1430" cy="120" r="5"/>
+    <circle cx="1560" cy="200" r="6"/>
+    <circle cx="1700" cy="150" r="4.5"/>
+    <circle cx="1750" cy="90" r="4"/>
+    <circle cx="1600" cy="330" r="5"/>
+    <circle cx="1760" cy="380" r="4.5"/>
+  </g>
+
+  <!-- Soft fade at the very bottom so footer/cards never fight the band -->
+  <rect x="0" y="760" width="1920" height="320" fill="url(#fade)"/>
+
+  <!-- Fine dot-grid texture across the whole canvas for subtle depth -->
+  <g fill="#1565C0" opacity="0.07">
+    <circle cx="80" cy="80" r="2.4"/><circle cx="200" cy="80" r="2.4"/><circle cx="320" cy="80" r="2.4"/>
+    <circle cx="80" cy="200" r="2.4"/><circle cx="200" cy="200" r="2.4"/><circle cx="320" cy="200" r="2.4"/>
+    <circle cx="80" cy="320" r="2.4"/><circle cx="200" cy="320" r="2.4"/><circle cx="320" cy="320" r="2.4"/>
+    <circle cx="80" cy="440" r="2.4"/><circle cx="200" cy="440" r="2.4"/><circle cx="320" cy="440" r="2.4"/>
+  </g>
+</svg>

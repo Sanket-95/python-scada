@@ -1397,16 +1397,23 @@ function HeaderBrandCenter({ name, logo }) {
 
 // ── Header status chips — PLC Comm / Mode / Active Alarm ───────────────────────
 function StatusChip({ dot, label, value, valueColor, onClick }) {
+  const [hover, setHover] = useState(false);
   return (
-    <div onClick={onClick} style={{
-      display: 'flex', alignItems: 'center', gap: 6,
-      padding: '4px 10px', borderRadius: 4, flexShrink: 0,
-      background: '#F0F2F6', border: '1px solid #C4C8D4',
-      cursor: onClick ? 'pointer' : 'default', userSelect: 'none',
-    }}>
+    <div
+      onClick={onClick}
+      onMouseEnter={() => onClick && setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 6,
+        padding: '5px 11px', borderRadius: 20, flexShrink: 0,
+        background: hover ? '#E8EDF8' : '#FFFFFF', border: '1px solid #C4C8D4',
+        boxShadow: '0 1px 2px rgba(21,41,66,0.06)',
+        cursor: onClick ? 'pointer' : 'default', userSelect: 'none',
+        transition: 'background 0.12s',
+      }}>
       {dot && (
         <span style={{
-          width: 8, height: 8, borderRadius: '50%', background: dot,
+          width: 7, height: 7, borderRadius: '50%', background: dot,
           boxShadow: `0 0 5px ${dot}`, flexShrink: 0,
         }} />
       )}
@@ -1510,7 +1517,7 @@ const Sidebar = memo(function Sidebar({ view, navigate, expanded, onToggle, nav 
       {/* 220 px panel — GPU clip-path animates, zero layout impact */}
       <div style={{
         position: 'absolute', left: 0, top: 0, bottom: 0, width: FULL,
-        background: '#FFFFFF', borderRight: '1px solid #C4C8D4',
+        background: 'linear-gradient(180deg,#FFFFFF,#F7F9FD 55%,#F1F4FA)', borderRight: '1px solid #C4C8D4',
         display: 'flex', flexDirection: 'column',
         clipPath: expanded ? `inset(0 0 0 0)` : `inset(0 ${HIDE}px 0 0)`,
         transition: 'clip-path 0.24s cubic-bezier(0.4,0,0.2,1)',
@@ -1561,49 +1568,77 @@ const Sidebar = memo(function Sidebar({ view, navigate, expanded, onToggle, nav 
           {nav.map((item, i) => {
             if (item.type === 'sep') return (
               <div key={i} style={{
-                padding: '12px 14px 4px', fontSize: 8.5, fontWeight: 700, letterSpacing: 2,
-                color: '#8090A8', whiteSpace: 'nowrap', userSelect: 'none',
+                display: 'flex', alignItems: 'center', gap: 6,
+                margin: '14px 14px 6px', paddingBottom: 5, borderBottom: '1px solid #E3E8F2',
                 opacity: expanded ? 1 : 0, transition: 'opacity 0.15s',
-              }}>{item.label}</div>
+              }}>
+                <span style={{ width: 4, height: 4, borderRadius: '50%', background: '#1565C0', flexShrink: 0 }} />
+                <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: 2, color: '#6B7A90', whiteSpace: 'nowrap' }}>{item.label}</span>
+              </div>
             );
             const isActive = view === item.id;
             const depth = item.depth || 0; // 0 = top-level, 1 = group child, 2 = child of a depth-1 parent
             const leftPad = depth === 0 ? 10 : depth === 1 ? 22 : 34;
-            const iconSize = depth === 0 ? 20 : depth === 1 ? 15 : 13;
-            const iconWidth = depth === 0 ? 22 : depth === 1 ? 17 : 15;
+            const iconSize = depth === 0 ? 16 : depth === 1 ? 15 : 13;
+            const iconWidth = depth === 0 ? 28 : depth === 1 ? 17 : 15;
             const textSize = depth === 0 ? 12 : depth === 1 ? 11.5 : 11;
             return (
-              <button
-                key={item.id}
-                onClick={() => navigate(item.id)}
-                title={item.label}
-                style={{
-                  width: '100%', display: 'flex', alignItems: 'center', gap: 10,
-                  padding: `${depth === 0 ? 8 : 7}px 10px 7px ${leftPad}px`,
-                  background: isActive ? '#EEF4FF' : 'transparent',
-                  border: 'none', borderLeft: isActive ? '3px solid #1565C0' : '3px solid transparent',
-                  cursor: 'pointer', fontFamily: "'Segoe UI', system-ui, monospace",
-                  transition: 'background 0.12s',
-                }}
-                onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = '#F4F5FA'; }}
-                onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
-              >
-                <span style={{ fontSize: iconSize, fontWeight: 700, width: iconWidth, textAlign: 'center', color: isActive ? '#1565C0' : '#3A4652', flexShrink: 0, lineHeight: 1 }}>{item.icon}</span>
-                <span style={{
-                  fontSize: textSize, fontWeight: isActive ? 700 : 500,
-                  color: isActive ? '#1565C0' : '#2A3A4A',
-                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                  opacity: expanded ? 1 : 0, transition: 'opacity 0.15s',
-                }}>{item.label}</span>
-              </button>
+              <div key={item.id} style={{ padding: '1.5px 8px' }}>
+                <button
+                  onClick={() => navigate(item.id)}
+                  title={item.label}
+                  style={{
+                    width: '100%', display: 'flex', alignItems: 'center', gap: 10,
+                    padding: `${depth === 0 ? 6 : 7}px 10px 6px ${leftPad - 8}px`,
+                    background: isActive ? 'linear-gradient(90deg,#E3EDFC,#EEF4FF)' : 'transparent',
+                    border: 'none', borderRadius: 8,
+                    boxShadow: isActive ? 'inset 2px 0 0 #1565C0' : 'none',
+                    cursor: 'pointer', fontFamily: "'Segoe UI', system-ui, monospace",
+                    transition: 'background 0.12s',
+                  }}
+                  onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = '#F4F5FA'; }}
+                  onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
+                >
+                  {depth === 0 ? (
+                    <span style={{
+                      width: iconWidth, height: iconWidth, borderRadius: 7, flexShrink: 0,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      fontSize: iconSize, lineHeight: 1,
+                      background: isActive ? '#1565C0' : '#EAEEF5',
+                      color: isActive ? '#FFFFFF' : '#3A4652',
+                      boxShadow: isActive ? '0 2px 6px rgba(21,101,192,0.4)' : 'none',
+                      transition: 'background 0.12s, color 0.12s',
+                    }}>{item.icon}</span>
+                  ) : (
+                    <span style={{ fontSize: iconSize, fontWeight: 700, width: iconWidth, textAlign: 'center', color: isActive ? '#1565C0' : '#3A4652', flexShrink: 0, lineHeight: 1 }}>{item.icon}</span>
+                  )}
+                  <span style={{
+                    fontSize: textSize, fontWeight: isActive ? 700 : 500,
+                    color: isActive ? '#1565C0' : '#2A3A4A',
+                    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                    opacity: expanded ? 1 : 0, transition: 'opacity 0.15s',
+                  }}>{item.label}</span>
+                </button>
+              </div>
             );
           })}
         </div>
 
         {/* ── Bottom status ─────────────────────────────── */}
-        <div style={{ padding: '10px 14px', borderTop: '1px solid #E8EBF4', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <div style={{ width: 7, height: 7, borderRadius: '50%', background: '#2E7D32', flexShrink: 0 }} />
-          <span style={{ fontSize: 9, color: '#8090A8', letterSpacing: 1, whiteSpace: 'nowrap', opacity: expanded ? 1 : 0, transition: 'opacity 0.15s' }}>MOCK LIVE</span>
+        <div style={{ padding: '10px 10px', borderTop: '1px solid #E3E8F2', flexShrink: 0 }}>
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 7, padding: '6px 10px',
+            background: '#EAF6EC', borderRadius: 20,
+          }}>
+            <span style={{
+              width: 7, height: 7, borderRadius: '50%', background: '#2E7D32', flexShrink: 0,
+              boxShadow: '0 0 5px #2E7D32',
+            }} />
+            <span style={{
+              fontSize: 9, fontWeight: 700, color: '#2E7D32', letterSpacing: 1, whiteSpace: 'nowrap',
+              opacity: expanded ? 1 : 0, transition: 'opacity 0.15s',
+            }}>MOCK LIVE</span>
+          </div>
         </div>
       </div>
     </div>
@@ -2265,11 +2300,12 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
             font size here never change, whatever is configured just fits into
             these fixed slots (logo capped to LOGO_MAX_H, name truncates). */}
         <div style={{
-          background: 'linear-gradient(90deg,#DDE4F0,#E8EDF8,#DDE4F0)',
+          background: '#FFFFFF',
           borderBottom: `1px solid ${pal.panelBorder}`,
-          padding: '4px 16px',
+          boxShadow: '0 2px 8px rgba(21,41,66,0.06)',
+          padding: '6px 18px',
           display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-          flexShrink: 0, minHeight: 38,
+          flexShrink: 0, minHeight: 44, position: 'relative', zIndex: 10,
         }}>
           <HeaderBrandLeft logo1={headerCfg.left.logo1} logo2={headerCfg.left.logo2} />
           <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0 }}>
@@ -2589,6 +2625,30 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
               ))}
             </div>
           )}
+        </div>
+
+        {/* Footer status bar — purely decorative/additive (new, on request
+            matching notes/Protovec SCADA Theme Showcase.png), shown under
+            every page's own content. Reuses the clock/grpcConnected state
+            this component already computes for the header above — no new
+            data or behavior, just a second place that shows it. */}
+        <div style={{
+          flexShrink: 0, background: pal.bg, borderTop: `1px solid ${pal.panelBorder}`,
+          padding: '4px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          fontSize: 10, color: pal.textDim,
+        }}>
+          <div>© {clock.getFullYear()} <strong style={{ color: pal.textDim }}>Protovec</strong>. All rights reserved.</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{
+                width: 6, height: 6, borderRadius: '50%',
+                background: grpcConnected ? pal.ok : pal.danger, flexShrink: 0,
+              }} />
+              {grpcConnected ? 'System Online' : 'System Offline'}
+            </span>
+            <span>{dateStr}</span>
+            <span>{timeStr}</span>
+          </div>
         </div>
       </div>
     </div>

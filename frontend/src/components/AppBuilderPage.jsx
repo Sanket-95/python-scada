@@ -6,6 +6,7 @@ import {
   isPageEnabled, isSettingsMenuForced, pruneToCatalog,
 } from '../config/pageSelection';
 import { loadPlcConfigFromServer, hasPlcConfig } from '../config/plcConfig';
+import { downloadMasterConfig, parseMasterConfigFile, importMasterConfigBundle } from '../config/masterConfig';
 
 const T = {
   pageBg: '#F0F2F6', panelBg: '#FFFFFF', cardBg: '#F4F5FA', cardHdr: '#E8EBF4',
@@ -97,21 +98,10 @@ export default function AppBuilderPage({ onNavigateToPlcTest }) {
   const exportMasterConfig = async () => {
     setMasterMsg(null);
     try {
-      const res = await fetch('/api/master-config/export');
-      if (!res.ok) throw new Error('export failed');
-      const bundle = await res.json();
-      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const stamp = new Date().toISOString().slice(0, 10);
-      const safeName = (clientName || 'project').trim().replace(/[^a-z0-9_-]+/gi, '_') || 'project';
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${safeName}-master-config-${stamp}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadMasterConfig(clientName);
       setMasterMsg({ ok: true, text: 'Exported.' });
-    } catch {
-      setMasterMsg({ ok: false, text: 'Export failed — is the backend running?' });
+    } catch (err) {
+      setMasterMsg({ ok: false, text: err.message || 'Export failed — is the backend running?' });
     }
   };
 
@@ -119,29 +109,20 @@ export default function AppBuilderPage({ onNavigateToPlcTest }) {
     setMasterMsg(null);
     let bundle;
     try {
-      bundle = JSON.parse(await file.text());
-    } catch {
-      setMasterMsg({ ok: false, text: 'That file is not valid JSON.' });
-      return;
-    }
-    if (!bundle || typeof bundle.files !== 'object') {
-      setMasterMsg({ ok: false, text: 'That file is not a master config export (missing "files").' });
+      bundle = await parseMasterConfigFile(file);
+    } catch (err) {
+      setMasterMsg({ ok: false, text: err.message });
       return;
     }
     if (!window.confirm('This replaces the CURRENT project\'s saved configuration (lines/tanks/wagons, tags, PLC/DB connection, branding, page selection) with the imported file. Continue?')) {
       return;
     }
     try {
-      const res = await fetch('/api/master-config/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bundle),
-      });
-      if (!res.ok) throw new Error('import failed');
+      await importMasterConfigBundle(bundle);
       setMasterMsg({ ok: true, text: 'Imported — reloading…' });
       setTimeout(() => window.location.reload(), 700);
-    } catch {
-      setMasterMsg({ ok: false, text: 'Import failed — is the backend running?' });
+    } catch (err) {
+      setMasterMsg({ ok: false, text: err.message || 'Import failed — is the backend running?' });
     }
   };
 

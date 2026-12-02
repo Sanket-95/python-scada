@@ -36,6 +36,10 @@ export const PAGE_CATALOG = [
       // 'nav:part-master' entry here — that would let it be selected
       // independently, which breaks this intentional parent/child shape.
       { id: 'nav:next-load-entry', label: 'Next Load Entry' },
+      // Independently selectable, same reasoning as Part Master Config /
+      // Trend Config — a normal config screen, not reachable only through
+      // another page's own button.
+      { id: 'nav:next-load-config', label: 'Next Load Config' },
       { id: 'nav:tags', label: 'Tag Monitor' },
       // Independently selectable (unlike Part Master's own display page
       // above) — this is a normal config screen, same as any CONFIGURE

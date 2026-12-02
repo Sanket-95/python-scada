@@ -52,6 +52,43 @@ const T = {
 };
 const FONT = "'Segoe UI', system-ui, monospace";
 
+// Centered toast for the Download To PLC result — on request, distinct from
+// every other page's own bottom-right Toast (e.g. NextLoadConfigPage.jsx):
+// writing to a live PLC is a bigger deal than a plain config save, so its
+// confirmation/warning sits center-screen, stays 5s (vs those pages' 3.5s),
+// and has an explicit close button rather than only auto-dismissing.
+function CenterToast({ toast, onClose }) {
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(onClose, 5000);
+    return () => clearTimeout(t);
+  }, [toast, onClose]);
+  if (!toast) return null;
+  const ok = toast.kind !== 'error';
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 400,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: 'rgba(0,0,0,0.25)',
+    }} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} style={{
+        background: '#FFFFFF', borderRadius: 10, padding: '22px 28px', maxWidth: 440,
+        border: `2px solid ${ok ? '#2E7D32' : '#C62828'}`, boxShadow: '0 10px 40px rgba(0,0,0,0.35)',
+        fontFamily: FONT, display: 'flex', flexDirection: 'column', gap: 10, position: 'relative',
+      }}>
+        <button onClick={onClose} title="Close" style={{
+          position: 'absolute', top: 8, right: 10, border: 'none', background: 'none',
+          fontSize: 16, fontWeight: 700, color: T.textDim, cursor: 'pointer', lineHeight: 1,
+        }}>×</button>
+        <div style={{ fontSize: 14, fontWeight: 700, color: ok ? '#2E7D32' : '#C62828' }}>
+          {ok ? '✔ ' : '⚠ '}{toast.title}
+        </div>
+        {toast.message && <div style={{ fontSize: 12, color: T.textLt, lineHeight: 1.5 }}>{toast.message}</div>}
+      </div>
+    </div>
+  );
+}
+
 function Card({ title, tinted, children, style }) {
   return (
     <div style={{
@@ -146,6 +183,20 @@ function PanelButton({ label, onClick, disabled }) {
   );
 }
 
+// Current Density's value IS one specific Part Master column per row (see
+// `val()` below) — matched by keyword in the row's own configured name
+// (Next Load Config), same "Anodic"/"Alkaline" names that column mapping
+// already exists for (AnodicCleaningCD/AlkalineZincCD). A row whose name
+// matches neither keyword shows "—" until a real mapping exists for it —
+// same never-fatal, just-shows-nothing-yet resilience as every other
+// column-mapping gap in this app, rather than guessing at a new column.
+function cdFieldFor(name) {
+  const n = (name || '').toLowerCase();
+  if (n.includes('anodic')) return 'AnodicCleaningCD';
+  if (n.includes('alkalin')) return 'AlkalineZincCD';
+  return null;
+}
+
 export default function NextLoadEntryPage({ onBack, onNavigateToPartMaster }) {
   const [fields, setFields] = useState(DEFAULT_PART_MASTER_FIELDS);
   const [partNumbers, setPartNumbers] = useState([]);
@@ -154,6 +205,97 @@ export default function NextLoadEntryPage({ onBack, onNavigateToPartMaster }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [warnings, setWarnings] = useState([]);
+  // Current Density / Calculated Current panels render one row per entry
+  // configured on Next Load Config (CONFIGS > Next Load Config) — on
+  // request, so adding/removing/renaming a row there shows up here too,
+  // instead of the two names (Anodic/Alkaline) being fixed in this page's
+  // own code.
+  const [cdRows, setCdRows] = useState([]);
+  useEffect(() => {
+    fetch('/api/next-load-config')
+      .then(readJsonOrThrow)
+      .then(d => setCdRows(Array.isArray(d.currentDensity) ? d.currentDensity : []))
+      .catch(() => {});
+  }, []);
+
+  // Total Weight — on request, made editable here (it had no input at all
+  // before, just a hardcoded "0 kg"): Calculate Current's formula needs a
+  // real number to multiply by and nothing else on this screen provides
+  // one (Part Master's own trimmed field set has no Total Weight/Quantity
+  // column). Resets whenever a different part loads, same as the
+  // calculated results themselves below.
+  const [totalWeight, setTotalWeight] = useState('');
+  // { [cdRows row id]: number | null } — null means "can't be computed yet"
+  // (missing Area/Weight/Total Weight, or this row's name has no Current
+  // Density mapping — see cdFieldFor), shown as the same "0 amps" the
+  // panel already showed before any calculation ever ran.
+  const [calcCurrents, setCalcCurrents] = useState({});
+  useEffect(() => { setTotalWeight(''); setCalcCurrents({}); }, [row]);
+
+  const num = id => {
+    if (!row) return null;
+    const n = Number(row[id]);
+    return row[id] !== '' && row[id] != null && Number.isFinite(n) ? n : null;
+  };
+
+  // Calculated Current = Area Per Part × Weight Per Part × Total Weight ×
+  // that row's own Current Density value (e.g. Anodic uses Anodic CD) — on
+  // request, the exact formula given.
+  const calculateCurrent = () => {
+    const area = num('SurfaceAreaPerPart');
+    const weight = num('WeightPerPart');
+    const tw = Number(totalWeight);
+    const twOk = totalWeight !== '' && Number.isFinite(tw);
+    const next = {};
+    for (const r of cdRows) {
+      const fieldId = cdFieldFor(r.name);
+      const cd = fieldId ? num(fieldId) : null;
+      next[r.id] = (area != null && weight != null && twOk && cd != null) ? area * weight * tw * cd : null;
+    }
+    setCalcCurrents(next);
+  };
+
+  // Download To PLC — the only PLC WRITE anywhere in this app. Checked
+  // client-side first for instant feedback (no address/range configured,
+  // or the calculated value is outside the configured range → blocked,
+  // nothing sent); the backend re-checks the exact same things itself
+  // before actually writing (never trusts the client alone for something
+  // that touches a live PLC). All-or-nothing: one bad row blocks the whole
+  // download, same as main.py's own all-or-nothing write.
+  const [toast, setToast] = useState(null); // null | { kind, title, message }
+  const [downloading, setDownloading] = useState(false);
+  const downloadToPlc = () => {
+    const ready = cdRows.filter(r => calcCurrents[r.id] != null);
+    if (ready.length === 0) {
+      setToast({ kind: 'error', title: 'Nothing to download', message: 'Press Calculate Current first.' });
+      return;
+    }
+    const problems = [];
+    for (const r of ready) {
+      const value = calcCurrents[r.id];
+      const hasRange = r.rangeLow !== '' && r.rangeLow != null && r.rangeHigh !== '' && r.rangeHigh != null;
+      if (!r.address || !hasRange) {
+        problems.push(`'${r.name}' has no PLC address/current range configured — set it up on Next Load Config.`);
+      } else if (!(Number(r.rangeLow) <= value && value <= Number(r.rangeHigh))) {
+        problems.push(`'${r.name}' current ${value.toFixed(2)} is outside its configured range (${r.rangeLow}–${r.rangeHigh}).`);
+      }
+    }
+    if (problems.length) {
+      setToast({ kind: 'error', title: 'Download blocked', message: problems.join(' ') });
+      return;
+    }
+    setDownloading(true);
+    const values = Object.fromEntries(ready.map(r => [r.id, calcCurrents[r.id]]));
+    fetch('/api/next-load-config/download-to-plc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values }),
+    })
+      .then(readJsonOrThrow)
+      .then(() => setToast({ kind: 'success', title: 'Successfully downloaded to PLC' }))
+      .catch(e => setToast({ kind: 'error', title: 'Download failed', message: e.message }))
+      .finally(() => setDownloading(false));
+  };
 
   // Same field<->DB-column mapping Part Master Config saves — fetched once,
   // only used here to show each field's configured unit (e.g. "kg"); the
@@ -251,7 +393,14 @@ export default function NextLoadEntryPage({ onBack, onNavigateToPartMaster }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 5 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <LabelChip>Total Weight</LabelChip>
-                  <ValueBox value="0 kg" width={90} />
+                  <input
+                    type="number" value={totalWeight} onChange={e => setTotalWeight(e.target.value)}
+                    placeholder="0" style={{
+                      width: 90, padding: '5px 8px', borderRadius: 5, background: '#FFFFFF',
+                      color: T.textWh, fontSize: 11.5, textAlign: 'center', fontFamily: 'inherit',
+                      border: `1.5px solid ${T.border}`, outline: 'none',
+                    }}
+                  />
                   <Range>Range (0-500)</Range>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -278,19 +427,33 @@ export default function NextLoadEntryPage({ onBack, onNavigateToPartMaster }) {
 
             <div style={{ width: 280, display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0 }}>
               <Card title="Current Density">
-                <Row label="Anodic CD" value={val('AnodicCleaningCD', 'A/dm2')} labelWidth={120} valueWidth={110} />
-                <Row label="Alkaline ZnNi CD" value={val('AlkalineZincCD', 'A/dm2')} labelWidth={120} valueWidth={110} />
+                {cdRows.map(r => {
+                  const fieldId = cdFieldFor(r.name);
+                  return (
+                    <Row key={r.id} label={`${r.name} CD`}
+                      value={fieldId ? val(fieldId, 'A/dm2') : '—'}
+                      labelWidth={120} valueWidth={110}
+                    />
+                  );
+                })}
               </Card>
               <Card title="Calculated Current — Next Load" tinted>
-                <Row label="Anodic" value="0 amps" range="Range (0-1500 Amps.)" labelWidth={80} valueWidth={80} />
-                <Row label="Alkaline Zn Ni" value="0 amps" range="Range (0-1500 Amps.)" labelWidth={80} valueWidth={80} />
+                {cdRows.map(r => {
+                  const v = calcCurrents[r.id];
+                  return (
+                    <Row key={r.id} label={r.name}
+                      value={v != null ? `${v.toFixed(2)} amps` : '0 amps'}
+                      range="Range (0-1500 Amps.)" labelWidth={80} valueWidth={80}
+                    />
+                  );
+                })}
               </Card>
             </div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'row', gap: 10, justifyContent: 'center' }}>
-            <PanelButton label="Calculate Current" disabled />
-            <PanelButton label="Download To PLC" disabled />
+            <PanelButton label="Calculate Current" onClick={calculateCurrent} disabled={!row} />
+            <PanelButton label="Download To PLC" onClick={downloadToPlc} disabled={!row || downloading} />
             <PanelButton label="Part Master" onClick={onNavigateToPartMaster} />
           </div>
         </div>
@@ -309,6 +472,8 @@ export default function NextLoadEntryPage({ onBack, onNavigateToPartMaster }) {
           }}>← Back</button>
         )}
       </div>
+
+      <CenterToast toast={toast} onClose={() => setToast(null)} />
     </div>
   );
 }

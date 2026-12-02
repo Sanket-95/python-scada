@@ -22,6 +22,8 @@ frontend already expects, so the frontend needs no changes:
   GET  /api/generate-app-exe/{id}/download  fetch the finished exe
   GET/POST /api/trend-config         saved Trend kind<->table/column mapping
   GET/POST /api/datalogger-config    saved Data Logger target table names (step 1 only, see GET_PUT_DATALOGGING.md)
+  GET/POST /api/next-load-config     saved Next Load Entry Current Density rows (name + PLC address/type/range)
+  POST /api/next-load-config/download-to-plc   writes each row's calculated current to its PLC address (the only PLC WRITE in this app) — all-or-nothing, gated on address + current range being configured and the value falling inside it
   GET  /api/trend/{id}/tail          default/"jump to live" read: the last N rows
   GET  /api/trend/{id}/range         windowed, optimised chart data (pan/zoom to the past)
   GET  /api/trend/{id}/latest        incremental tail read (Live polling)
@@ -798,6 +800,177 @@ async def datalogger_config_save(request: Request):
     cfg[DATALOGGER_CONFIG_KEY] = {"tables": cleaned, "loadStation": load_station, "unloadStation": unload_station}
     config_store.write_json("savedUserConfig.json", cfg)
     return {"ok": True, "tables": cleaned, "loadStation": load_station, "unloadStation": unload_station}
+
+
+# ── Next Load Config — Current Density rows ─────────────────────────────────
+# Next Load Entry's own "Current Density" panel (see NextLoadEntryPage.jsx)
+# shows a user-defined set of rows, each one just a plain typed-in name
+# (e.g. "Anodic", "Alkaline") — on request, after an earlier version that
+# picked a row from a dropdown of Trend Config's existing Set/Act current
+# pairs was explicitly rejected ("not like that dropdown list just add row
+# and enter name manually"). Each row ALSO carries its own PLC write target —
+# address, data type, and a safe current range (lower/upper) — on request,
+# so the "Download To PLC" button can write that row's calculated current
+# for real. This is the first PLC WRITE in this app (everything else is
+# read-only); see next_load_download_to_plc below for the actual write path
+# and its safety gate.
+NEXT_LOAD_CONFIG_KEY = "nextLoadConfig"
+# Seed shown before anything's ever been saved — the two names actually in
+# use right now, per request ("currently use those 2 names anodic and
+# alkaline"). Address/range are deliberately blank — nothing to invent, and
+# a blank address is exactly what keeps Download To PLC from writing until
+# someone configures it on purpose. Same before-first-save/Reset-to-Default
+# role as DEFAULT_DATALOGGER_TABLES/DEFAULT_PART_MASTER_FIELDS.
+DEFAULT_CURRENT_DENSITY = [
+    {"id": "anodic", "name": "Anodic", "address": "", "dataType": "float32", "rangeLow": None, "rangeHigh": None},
+    {"id": "alkaline", "name": "Alkaline", "address": "", "dataType": "float32", "rangeLow": None, "rangeHigh": None},
+]
+
+
+def _next_load_config() -> dict:
+    """Read fresh from disk every time — same no-caching convention as
+    _datalogger_config()/_trend_configs()/_part_master_fields(). Defaults
+    to DEFAULT_CURRENT_DENSITY only when nothing has EVER been saved (the
+    key itself is missing) — an explicitly-saved empty list (every row
+    removed, then Save) must stay genuinely empty, not bounce back to the
+    seed, or "remove" would never be able to clear the last row(s)."""
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    if NEXT_LOAD_CONFIG_KEY not in cfg:
+        return {"currentDensity": DEFAULT_CURRENT_DENSITY}
+    saved = cfg.get(NEXT_LOAD_CONFIG_KEY)
+    rows = saved.get("currentDensity") if isinstance(saved, dict) else None
+    return {"currentDensity": rows if isinstance(rows, list) else DEFAULT_CURRENT_DENSITY}
+
+
+def _optional_number(value, field_name):
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail=f"'{field_name}' must be a number.")
+
+
+@app.get("/api/next-load-config")
+async def next_load_config_get():
+    return _next_load_config()
+
+
+@app.post("/api/next-load-config")
+async def next_load_config_save(request: Request):
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="body is not valid JSON")
+    rows = body.get("currentDensity") if isinstance(body, dict) else None
+    if not isinstance(rows, list):
+        raise HTTPException(status_code=400, detail='expected {"currentDensity": [...]}')
+
+    cleaned = []
+    seen_ids = set()
+    for r in rows:
+        if not isinstance(r, dict):
+            raise HTTPException(status_code=400, detail="Malformed current density row.")
+        rid = str(r.get("id") or "").strip()
+        name = str(r.get("name") or "").strip()
+        if not rid or not name:
+            raise HTTPException(status_code=400, detail="Every row needs a name.")
+        if rid in seen_ids:
+            raise HTTPException(status_code=400, detail=f"Duplicate row id: {rid}")
+        seen_ids.add(rid)
+        address = str(r.get("address") or "").strip()
+        data_type = str(r.get("dataType") or "").strip() or "float32"
+        range_low = _optional_number(r.get("rangeLow"), f"{name} — Lower Range")
+        range_high = _optional_number(r.get("rangeHigh"), f"{name} — Upper Range")
+        if range_low is not None and range_high is not None and range_low > range_high:
+            raise HTTPException(status_code=400, detail=f"'{name}': Lower Range can't be greater than Upper Range.")
+        cleaned.append({
+            "id": rid, "name": name, "address": address, "dataType": data_type,
+            "rangeLow": range_low, "rangeHigh": range_high,
+        })
+
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    cfg[NEXT_LOAD_CONFIG_KEY] = {"currentDensity": cleaned}
+    config_store.write_json("savedUserConfig.json", cfg)
+    return {"ok": True, "currentDensity": cleaned}
+
+
+# ── Next Load Entry — Download To PLC ───────────────────────────────────────
+# The FIRST real PLC WRITE in this app — every other feature only ever reads
+# the PLC. Writes each submitted row's already-calculated current to that
+# row's configured address, but ONLY when every submitted row is fully
+# configured (address + both range bounds) AND its value actually falls
+# inside [rangeLow, rangeHigh] — on request ("if there is no tag configure
+# show warning and do not perform operation", "range of current ... then
+# and then only allow to write"). All-or-nothing: if ANY row fails either
+# check, NOTHING is written and every failing reason is reported together —
+# never a partial write from one bad row dragging good ones down with it,
+# and never a silent guess at a missing safety range.
+@app.post("/api/next-load-config/download-to-plc")
+async def next_load_download_to_plc(request: Request):
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="body is not valid JSON")
+    values = body.get("values") if isinstance(body, dict) else None
+    if not isinstance(values, dict) or not values:
+        raise HTTPException(status_code=400, detail="Nothing to write — no calculated current values given.")
+
+    rows_by_id = {r["id"]: r for r in _next_load_config()["currentDensity"]}
+    to_write = []
+    problems = []
+    for row_id, raw_value in values.items():
+        row = rows_by_id.get(row_id)
+        name = row["name"] if row else row_id
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError):
+            problems.append(f"'{name}': no calculated current value.")
+            continue
+        if row is None:
+            problems.append(f"'{name}': no longer configured on Next Load Config.")
+            continue
+        address = (row.get("address") or "").strip()
+        range_low, range_high = row.get("rangeLow"), row.get("rangeHigh")
+        if not address or range_low is None or range_high is None:
+            problems.append(f"'{name}': no PLC address/current range configured yet — set it on Next Load Config first.")
+            continue
+        if not (range_low <= value <= range_high):
+            problems.append(f"'{name}': calculated current {value:g} is outside its configured range ({range_low:g}–{range_high:g}).")
+            continue
+        to_write.append({"id": row_id, "name": name, "address": address, "dataType": row.get("dataType") or "float32", "value": value})
+
+    if problems:
+        raise HTTPException(status_code=400, detail=" ".join(problems))
+
+    plc_cfg = config_store.load_json("savedPlcConfig.json")
+    if not isinstance(plc_cfg, dict) or not (plc_cfg.get("ip") or "").strip():
+        raise HTTPException(status_code=400, detail="No PLC connection configured — set one up on PLC Connection Test first.")
+
+    client = _plc_client(PlcTestRequest(**plc_cfg))
+    written, failed = [], []
+    try:
+        if not client.connect():
+            raise HTTPException(status_code=502, detail="Could not connect to the PLC.")
+        for item in to_write:
+            try:
+                client.write_tag(item["address"], item["value"], item["dataType"])
+                written.append(item)
+            except Exception as e:
+                failed.append(f"'{item['name']}': {e}")
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
+
+    if failed:
+        # Report exactly what did and didn't make it — a multi-tag write
+        # can't be made atomic at the PLC protocol level, so never pretend
+        # it was; same "report everything, never silently partial" rule as
+        # the rest of this app's PLC/DB write paths.
+        raise HTTPException(status_code=502, detail=f"Wrote {len(written)} of {len(to_write)}. Failed: " + " ".join(failed))
+    return {"ok": True, "written": written}
 
 
 def _trend_cfg_or_404(trend_id: str, require_enabled: bool = True) -> dict:

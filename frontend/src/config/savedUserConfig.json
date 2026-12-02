@@ -1656,5 +1656,17 @@
     ],
     "loadStation": 1,
     "unloadStation": 43
+  },
+  "nextLoadConfig": {
+    "currentDensity": [
+      {
+        "id": "anodic",
+        "name": "Anodic"
+      },
+      {
+        "id": "alkaline",
+        "name": "Alkaline"
+      }
+    ]
   }
 }

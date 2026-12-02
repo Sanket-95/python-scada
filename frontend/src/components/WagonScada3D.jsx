@@ -11,6 +11,7 @@ import TankTagsPage from './TankTagsPage';
 import WagonTagsPage from './WagonTagsPage';
 import TagMonitorPage from './TagMonitorPage';
 import NextLoadEntryPage from './NextLoadEntryPage';
+import NextLoadConfigPage from './NextLoadConfigPage';
 import TrendPage from './TrendPage';
 import TrendConfigPage from './TrendConfigPage';
 import DataLoggerConfigPage from './DataLoggerConfigPage';
@@ -26,6 +27,7 @@ import CrossTrolleyConfigPage from './CrossTrolleyConfigPage';
 import AppBuilderPage from './AppBuilderPage';
 import PlcConnectionTestPage from './PlcConnectionTestPage';
 import DbConnectionTestPage from './DbConnectionTestPage';
+import ProjectStartPage from './ProjectStartPage';
 import {
   loadPageSelection, savePageSelection,
   loadPageSelectionFromServer, pruneToCatalog, isPageEnabled,
@@ -1423,6 +1425,7 @@ const NAV = [
   { type: 'sep', label: 'CONFIGS' },
   { id: 'station-info',  icon: '⊡', label: 'StationWise Info' },
   { id: 'next-load-entry', icon: '⏭', label: 'Next Load Entry' },
+  { id: 'next-load-config', icon: '⚙', label: 'Next Load Config' },
   { id: 'tags',          icon: '◉', label: 'Tag Monitor'   },
   { id: 'part-master-config', icon: '⚒', label: 'Part Master Config' },
   { id: 'trend',              icon: '📈', label: 'Trend' },
@@ -1635,6 +1638,31 @@ export default function WagonScada3D() {
   const [headerCfg, setHeaderCfg] = useState(null);
   const [isFrozen, setIsFrozen]   = useState(null);
   const [pageSelection, setPageSelection] = useState(null);
+  // Project Start Screen — shown once per app open (not persisted anywhere,
+  // so it reappears on every fresh load/refresh), dev-only (same `devOnly`
+  // convention as App Builder: an end-client's generated exe skips straight
+  // to today's behavior, see the `isFrozen` check below).
+  //
+  // One exception: ProjectStartPage's own "New Project"/"Import" actions
+  // write new PLC/DB/header config and then need a full reload so that
+  // fresh config is actually picked up (the load effect below only ever
+  // runs once, on mount) — but a plain reload would also reset `started`
+  // back to false, bouncing the user right back to this same screen
+  // instead of into the app. ProjectStartPage sets this one-shot
+  // sessionStorage flag immediately before that specific reload; it's
+  // consumed (read + cleared) at most once, so every OTHER load/refresh —
+  // including one just given back and forth — still shows the screen.
+  const SKIP_START_ONCE_KEY = 'scada_skip_start_once';
+  const [started, setStarted] = useState(() => {
+    try {
+      if (sessionStorage.getItem(SKIP_START_ONCE_KEY) === '1') {
+        sessionStorage.removeItem(SKIP_START_ONCE_KEY);
+        return true;
+      }
+    } catch {}
+    return false;
+  });
+  const [forceInitialView, setForceInitialView] = useState(null);
 
   useEffect(() => {
     loadUserConfigFromFile().then(fileCfg => {
@@ -1662,19 +1690,28 @@ export default function WagonScada3D() {
   }, []);
 
   if (!userCfg || !headerCfg || isFrozen === null || !pageSelection) return <LoadingScreen />;
+  if (!isFrozen && !started) {
+    return (
+      <ProjectStartPage
+        onContinue={() => setStarted(true)}
+        onEditScreens={() => { setForceInitialView('app-builder'); setStarted(true); }}
+      />
+    );
+  }
   return (
     <WagonScadaApp
       initialCfg={userCfg} initialHeaderCfg={headerCfg}
       pageSelection={pageSelection} isFrozen={isFrozen}
+      forceInitialView={forceInitialView}
     />
   );
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
-function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen }) {
+function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, forceInitialView }) {
   const [userCfg, setUserCfg]     = useState(initialCfg);
   const [headerCfg, setHeaderCfg] = useState(initialHeaderCfg);
-  const [view, setView]       = useState(() => initialView(pageSelection));
+  const [view, setView]       = useState(() => forceInitialView ?? initialView(pageSelection));
   const [lastSceneView, setLastSceneView] = useState(() => initialView(pageSelection));
   const [sidebarOpen, setSidebarOpen]     = useState(true);
   const [isSceneFullscreen, setIsSceneFullscreen] = useState(false);
@@ -2408,6 +2445,9 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen }
               onBack={() => setView(lastSceneView)}
               onNavigateToPartMaster={() => navigate('part-master')}
             />
+          )}
+          {view === 'next-load-config' && (
+            <NextLoadConfigPage onBack={() => setView(lastSceneView)} />
           )}
           {view === 'part-master' && (
             <PartMasterPage

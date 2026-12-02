@@ -69,6 +69,7 @@ export default defineConfig({
       '/api/part-master': 'http://127.0.0.1:50054',
       '/api/trend': 'http://127.0.0.1:50054',
       '/api/datalogger-config': 'http://127.0.0.1:50054',
+      '/api/next-load-config': 'http://127.0.0.1:50054',
     },
   },
 })

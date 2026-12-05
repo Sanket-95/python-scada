@@ -1,0 +1,23 @@
+syntax = "proto3";
+option csharp_namespace = "ScadaGrpc";
+package scada;
+
+service TagService {
+  rpc SetTags  (SetTagsRequest)  returns (SetTagsResponse);
+  rpc Watch    (WatchRequest)    returns (stream TagEvent);
+}
+
+message TagValue {
+  string name      = 1;
+  string value     = 2;
+  string timestamp = 3;
+}
+
+message SetTagsRequest  { repeated TagValue tags = 1; }
+message SetTagsResponse { bool success = 1; int32 count = 2; }
+message WatchRequest    {}
+
+message TagEvent {
+  TagValue tag       = 1;
+  string   timestamp = 2;
+}

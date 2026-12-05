@@ -14,10 +14,20 @@ A SCADA visualization + control app for a plating-line wagon transport system
 - **`frontend/`** — React 19 + React Three Fiber (R3F) frontend: 3D/2D plant
   visualization, all configuration screens.
 
-**Only these two folders matter.** The repo root also has `backend/` (old Node gRPC
-client) and `dotnet-grpc/` (old .NET gRPC tag server) — both are legacy, superseded
-by `backend-fastapi`, untouched for months. There's also an unrelated `indiscadapy/`
-project (different client/system) sitting at the same level. Ignore all three.
+**Only these two folders matter.** The repo root also has:
+- **`legacy-grpc/`** — `backend/` (old Node gRPC client) and `dotnet-grpc/` (old
+  .NET gRPC tag server), both superseded by `backend-fastapi`, untouched for
+  months, plus `GRPC-FILES-EXPLAINED.md`/`GRPC-SERVER-GUIDE.md` describing them.
+  Moved into this one folder (on request) purely to tidy the repo root — ignore
+  it the same as before.
+- **`project-data/`** — everything else that used to sit loose at the repo root:
+  reference docs (`GET_PUT_DATALOGGING.md`, `plc.md`, `help.txt`), estimates/
+  trackers (`SCADA_Master_App_Estimate.xlsx`, `Screen_Deployment_Status.xlsx`,
+  `pert master.xlsx`), `Roadmap/`, `notes/` (includes the theme reference image
+  the Start Screen redesign was built from), and assorted screenshots. Same
+  deal — supportive material, not app code.
+- **`indiscadapy/`** — an unrelated project (different client/system), left
+  exactly where it was. Ignore it.
 
 ## Architecture
 
@@ -220,6 +230,39 @@ If a *new* PLC/station ever shows the "reads as 0" or "connection closes
 immediately" symptom again, suspect the same two things first: a receive/batching
 bug, or a wrong port — not a wrong protocol.
 
+6. **One bad address block used to take down the ENTIRE poll tick, not just
+   its own tags** — `read_tags_batch` merges nearby addresses into as few
+   combined block reads as possible (see above), but a single block's
+   `batchread_wordunits`/`batchread_bitunits` call throwing (e.g. a brand-new
+   address the PLC program doesn't actually have wired up yet, or genuinely
+   out of range) used to propagate all the way out of `read_tags_batch`,
+   into `plc_publisher.py`'s outer `try/except`, which then skipped
+   `store.set_many()` for the WHOLE tick AND dropped the held connection
+   (forcing a reconnect next tick — risky on this exact FX5U, see point 4
+   above on connection churn). **Reported symptom**: after adding the
+   Temperature screen's Low/High Set Point addresses (new, never read
+   before), Actual Temp (an existing, previously-working tag) kept showing
+   its last known-good value — `tag_store` retains the previous tick's
+   values, so an already-working tag silently looks fine even while the
+   *entire* poll is actually failing tick after tick — while Low/High,
+   having never once succeeded, showed nothing at all. This looked like
+   "only the new tags are broken," but the real risk was every tag being
+   re-read on a connection that kept getting torn down and rebuilt. Fixed by
+   wrapping each block's own read in a `try/except` inside `flush()`
+   (`mitsubishi_client.py`): a failing block now just logs
+   `[PLC] block read failed for <head> (+<count> words) [<addresses>]: ...`
+   and leaves its own addresses out of the returned dict — `plc_publisher.py`
+   already treats a missing address as `None` (shows "—" on the frontend,
+   same as no PLC connection at all), so every OTHER block still reads and
+   publishes normally, and the connection is no longer dropped over one bad
+   block. **If a tag ever again "shows its last value but never updates,
+   while something else shows nothing at all," this isolation is why they
+   can coexist — check the console for this exact `[PLC] block read failed`
+   line first**, since it now names precisely which block/addresses are the
+   actual problem (almost certainly a PLC-program-side address issue at that
+   point, not an app bug) instead of the previous all-or-nothing failure
+   hiding which address was actually bad.
+
 ## Feature notes
 
 - **Wagon location**: driven entirely by a live tag (tank number). The *first*
@@ -349,6 +392,29 @@ bug, or a wrong port — not a wrong protocol.
   renamed/reordered multiple times on request; the nav `id`s and each page's own
   on-screen title have not changed — use the `id` or the page's own title to
   identify a page in code, never the current sidebar label text.
+- **App Builder page selection — "Settings (menu)" is forced on whenever any
+  Settings sub-screen is selected** (`pageSelection.js`'s `isSettingsMenuForced`,
+  used by `isPageEnabled`'s special case for `nav:settings`, and by
+  `AppBuilderPage.jsx` to disable/label that one checkbox "(required)"):
+  every Settings sub-screen (Temperature, Alarm Time, ...) is reachable
+  *only* through the sidebar's "Settings (menu)" entry (`nav:settings`) —
+  there's no other route in. Before this fix, `nav:settings` and each
+  `settings:<id>` sub-page were independent checkboxes on the App Builder
+  page, so selecting only a sub-screen (e.g. just "Temperature") and
+  forgetting to also tick "Settings (menu)" separately built an exe where
+  that sub-screen was fully configured and bundled but **completely
+  unreachable** — no sidebar item led to it at all. **Reported**: exactly
+  this — `savedPageSelection.json` had `"nav:settings": false,
+  "settings:temperature": true`. `isPageEnabled(selection, 'nav:settings')`
+  now returns `true` whenever any `settings:*` id in the selection isn't
+  explicitly `false`, overriding a stored `false` for the parent — so the
+  only way to hide the Settings menu entirely is to also turn off every
+  sub-screen under it, never a one-step trap. This is computed at read time
+  from the existing selection object, not stored — no migration needed for
+  an already-saved `savedPageSelection.json` like the one that surfaced
+  this. **Any future page that's reachable only through another page's own
+  nav entry must follow this same forced-parent shape** — a leaf page should
+  never be individually selectable into an unreachable state.
 - **Column Config page** (`StationColumnConfigPage.jsx`, `StationInfoPage.jsx`):
   went through many rounds of simplification on request and is now a **read-only
   mirror of Mimic Page Config**: it shows a STATION NO column (the tank id itself
@@ -511,6 +577,831 @@ bug, or a wrong port — not a wrong protocol.
   a dedicated function that runs after `store.set_many(batch)`, and give it its
   own per-entity (not per-station) config panel rather than forcing it into the
   generic "+Add Column" one-address-one-datatype shape.
+- **Part Master page** (`PartMasterPage.jsx`, reached only via Next Load
+  Entry's own "Part Master" button, no sidebar entry of its own — see
+  `pageCatalog.js`'s comment on why it has no separate App Builder
+  checkbox, it rides along with "Next Load Entry" being selected): full CRUD
+  against `[dbo].[PartMaster]`, a different table from `LoadPartDetails`
+  above but the exact same `savedDbConfig.json` connection — nothing new to
+  configure. `db_client.py`'s `PART_MASTER_COLUMNS` is deliberately just the
+  8 columns this page's fields show (`PartNumber`, `PartName`,
+  `CustomerName`, `PartDescription`, `SurfaceAreaPerPart`, `WeightPerPart`,
+  `AnodicCleaningCD`, `AlkalineZincCD`) — the real table has more
+  (`TotalWeight`, `Quantity`, `TotalSurfaceArea`, `AnodicCleaningCurrent`,
+  `AlkalineZincCurrent`, `LoadType`, `isSelectedForNextLoad`); an earlier
+  pass queried and showed all of them, trimmed back on request to just
+  what's needed — add a column here only alongside a real request for it,
+  never speculatively.
+  - **Select Part Number** (dropdown, exact match) and a separate **Search**
+    box (`PartNumber LIKE '%text%'`, `db_client.py`'s `search_part_master`)
+    are two different lookups on purpose: the dropdown is a fixed, already-
+    known list; Search is for typing a partial number. One match loads
+    directly; several matches narrow the dropdown to just those (pick one
+    from it — no separate results-list UI was built for this); zero shows
+    an error. **Refresh** re-pulls both the dropdown list AND, if a part is
+    currently loaded, re-fetches its row too, so a record deleted elsewhere
+    since the dropdown was last loaded is caught (the form clears with an
+    error) instead of silently continuing to show stale data.
+  - **Every field except Part Number itself is editable in place.**
+    PartNumber is intentionally never editable in the main form — it's the
+    lookup key for Update/Delete, and renaming it in place would silently
+    orphan whatever else in the DB is keyed by the old value; a rename is
+    really "delete old + insert new," not offered here since nothing asked
+    for it (see `db_client.py`'s `_PART_MASTER_EDITABLE_COLUMNS`, which
+    excludes it from every `UPDATE ... SET`). **Update** sends the edited
+    fields via `PUT /api/part-master/<partNumber>` after a `window.confirm`
+    (same confirm pattern `AppBuilderPage.jsx`'s Master Config Import
+    already uses — no modal library for this) — `db_client.py` returns the
+    affected row count so a part deleted elsewhere between load and Update
+    surfaces as a 404, not a silent no-op.
+  - **Add New opens a popup with its own blank form and its own Save
+    button** (`AddNewModal` inside `PartMasterPage.jsx`, same fixed-overlay
+    shape `StationParamsImportModal.jsx` already uses) — that Save does the
+    `POST /api/part-master` insert. The *main* form has no Save button of
+    its own for this reason: Add New's popup owns that role entirely, Update
+    owns editing an already-loaded row, and the two are never the same
+    button.
+  - **Delete** removes the currently loaded row (`DELETE
+    /api/part-master/<partNumber>`) after its own `window.confirm` warning.
+  - **Toast notifications** (bottom-right, auto-dismiss) confirm Update/Add/
+    Delete success or failure — a small self-built `Toast`/`useToast` inside
+    `PartMasterPage.jsx`, since this app has no toast library and one wasn't
+    worth adding just for this.
+  - Route registration order in `main.py` matters here: the literal
+    `/api/part-master/part-numbers` and `/api/part-master/search` routes
+    are registered BEFORE the dynamic `/api/part-master/{part_number}`
+    ones — FastAPI/Starlette matches in registration order, so a dynamic
+    path registered first would swallow "part-numbers"/"search" as if they
+    were literal `PartNumber` values. Any future literal path added under
+    `/api/part-master/` must go above the dynamic ones for the same reason.
+  - **Bulk Excel import** (`PartMasterImportModal.jsx`, opened from Part
+    Master's own "Import Excel" button): column mapping is MANUAL (a
+    `<select>` of the uploaded sheet's own headers per field), not
+    auto-detected from fixed header names like
+    `StationParamsImportModal.jsx` — on request, since Part Master's field
+    set can grow (see below) and a fixed header-name list would need
+    updating every time that happens, where a manual mapping UI driven by
+    whatever fields currently exist just works as soon as a new one is
+    added. Each mapped row is inserted independently via `POST
+    /api/part-master/bulk` (`db_client.py`'s `insert_part_master_bulk`) —
+    one bad row doesn't abort the rest of the file; the result step shows
+    exactly which rows failed and why, in the same friendly, never-raw-SQL
+    messages as everywhere else on this page.
+  - **The field set and its database column mapping are fully
+    user-configurable** — sidebar: CONFIGS > **Part Master Config**
+    (`PartMasterConfigPage.jsx`, its own page, independently selectable in
+    App Builder, nav id `nav:part-master-config` — unlike Part Master's own
+    display page above, this one has a normal checkbox since it's a
+    regular config screen, not reachable only through another page's
+    button). On request: a client's real `[dbo].[PartMaster]` table may not
+    use these exact column names, and the field set itself may need to
+    grow/shrink per project, so neither is fixed in code any more.
+    - Each configured field is `{id, label, dbColumn, type, unit, isKey}`.
+      Exactly one field is the **key** (`isKey: true`, fixed as Part
+      Number's own row on the Config page — not removable, its `id` always
+      stays `"PartNumber"` internally, only its `label`/`dbColumn` are
+      editable) — Select Part Number looks a row up by the key field's
+      mapped column; every other field is then read from its own mapped
+      column. Saved into `userCfg.partMasterFields`
+      (`GET`/`POST /api/part-master-config`, `main.py`) — a new FIELD
+      inside the already-exe-seeded `savedUserConfig.json`, so per the
+      STANDING RULE above this needed **no** `exe_builder.py`/
+      `MASTER_CONFIG_FILES` change (only a brand-new persisted FILE would).
+      The POST handler validates `dbColumn` against
+      `^[A-Za-z0-9_ ]+$` before saving — it's interpolated straight into a
+      SQL identifier (`[col]`) by `db_client.py`, which can't parameterize
+      a column name the way it parameterizes a value, so this closes off
+      anything that could break out of the bracket-quoting. `main.py`'s
+      `_part_master_fields()` reads this fresh from disk on every Part
+      Master request (no caching), so a saved mapping change takes effect
+      immediately, no backend restart needed. `db_client.py`'s
+      `DEFAULT_PART_MASTER_FIELDS` (and its exact frontend mirror,
+      `config/partMaster.js`'s own `DEFAULT_PART_MASTER_FIELDS`, used
+      before the page's fetch resolves and by the Config page's own
+      "Reset to Default" button) is only the fallback shown before anyone's
+      ever saved a mapping — the "sample default" this feature originally
+      shipped with; the two copies must stay in sync, same convention as
+      every other frontend/backend naming pair in this app (e.g.
+      `station_param_tag_name`).
+    - **One wrong mapping must not take down the rest of the record** (on
+      request: "if column name is wrong other should works code not
+      stopped and that wrong column name show warning"). Every
+      get/search/insert/update function in `db_client.py` runs its query,
+      and if SQL Server reports `Invalid column name '<X>'`, drops just
+      that configured column and retries without it — repeating until the
+      query succeeds or every configured column has been tried — collecting
+      `{"field": <id>, "column": <dbColumn>}` for each one dropped and
+      returning that list as `warnings` alongside the result
+      (`_select_with_fallback` for reads; the same drop-and-retry loop
+      inlined in `insert_part_master`/`update_part_master` for writes).
+      `PartMasterPage.jsx` shows these as a dismissable orange banner
+      naming the exact field/column, with a "Fix mapping →" link straight
+      to the Config page — every OTHER field still loads/saves normally.
+      The ONE column this can never apply to is the **key column itself** —
+      there's nothing left to fall back to if the column Select Part
+      Number/Search itself depends on doesn't exist, so that failure
+      propagates as a fatal, "mapping:<column>" error instead (same
+      `required:<column>` sentinel-and-translate pattern the NOT-NULL
+      friendly-error handling already used, just for "this column doesn't
+      exist" instead of "this column can't be blank" — both get translated
+      back to the field's own friendly label by `friendlyMessage`
+      (`config/partMaster.js`) wherever the current field list has a match).
+    - `/api/part-master-config` needed no new `vite.config.js` dev-proxy
+      entry — it already starts with `/api/part-master`, which Vite's
+      string-prefix proxy matching (`req.url.startsWith(key)`) already
+      covers via the existing `'/api/part-master'` entry.
+- **Trend** (`TrendPage.jsx` + `TrendConfigPage.jsx`, sidebar: CONFIGS >
+  Trend / Trend Config): charts a plant's own historian tables (e.g.
+  `[dbo].[TrendCurrentData]`, `[dbo].[TrendTempData]` — written continuously
+  by something OUTSIDE this app, not by `plc_publisher.py`) over time.
+  Reported to hold 100k+ rows per table, so this is a genuinely different
+  data-access shape from everything else in this file so far (which all
+  reads live PLC tags or a handful-of-rows `PartMaster` table) — every read
+  here is deliberately bounded and capped, see below. This page started as
+  a frontend-only mock (trending the live PLC station-parameter values
+  already shown on the hover tooltip/StationWise Info) before this real
+  historian-backed version replaced it outright — nothing of that mock
+  survives (it had no backend of its own to keep).
+  - **Table/column mapping is fully user-configurable, same reasoning as
+    Part Master** (a different plant's historian DB uses different
+    table/column names, and which trend "kinds" exist — Current,
+    Temperature, PH, ... — isn't fixed either). Trend Config
+    (`TrendConfigPage.jsx`) lists one row per trend kind: a **Deployed**
+    checkbox (the ONLY thing that makes a kind show up as a tab on the
+    Trend page — same "nothing selectable into existence outside its own
+    config screen" rule used everywhere else in this app), **Database**
+    (optional — blank uses whatever `savedDbConfig.json`'s own connection is
+    already pointed at; set it only when a trend's table lives in a
+    DIFFERENT database on the same SQL Server instance, producing a
+    three-part `[database].[dbo].[table]` reference — the sample query this
+    shipped against qualified `TrendCurrentData` this way), **Table**, and
+    **Time Column** (the datetime column every parameter is charted against
+    — defaults to `LocalCol`, the column both sample queries used), plus a
+    nested, add/remove-able **parameters** list (`{id, label, dbColumn}`)
+    per kind. Saved into `userCfg.trendConfig`
+    (`GET`/`POST /api/trend-config`, `main.py`) — a new FIELD inside the
+    already-exe-seeded `savedUserConfig.json`, so (per the STANDING RULE
+    above) this needed **no** `exe_builder.py`/`MASTER_CONFIG_FILES` change
+    to survive into a generated exe. `db_client.py`'s `DEFAULT_TREND_CONFIG`
+    (and its frontend mirror, `config/trend.js`'s own copy, same
+    before-first-save-and-Reset-to-Default role as
+    `DEFAULT_PART_MASTER_FIELDS`) ships with the two real sample queries
+    this feature was built from (Current, Temperature — both pre-enabled)
+    plus an empty, disabled "PH" scaffold row (mentioned alongside the other
+    two on request, no sample query given for it). Every table/column name
+    saved here is validated against the same `^[A-Za-z0-9_ ]+$` identifier
+    whitelist Part Master's mapping uses, for the same reason (interpolated
+    straight into a SQL identifier, can't be parameterized like a value).
+  - **Every query is always bounded by an explicit time-range `WHERE`
+    clause and capped at `maxPoints` rows regardless of how much history
+    the range spans** — this is the one thing to never regress, since
+    these tables are reported to hold 100k+ rows and a client-selectable
+    range can span days. `db_client.py`'s `query_trend_range` runs a cheap
+    `COUNT(*)` over the same filtered window first: if the window already
+    fits under `maxPoints` it does a plain ordered `SELECT`; otherwise it
+    buckets the window into `maxPoints` groups with `NTILE(...) OVER (ORDER
+    BY [time_col])` and returns each bucket's own `MIN(time)`/`AVG(value)`
+    row instead — still one single indexed-range scan either way, never a
+    full-table read. T-SQL's `%` modulo operator was deliberately NOT used
+    for this bucketing (it collides with pymssql's own `%s` parameter-
+    placeholder substitution inside the same SQL text) — `NTILE` needs no
+    extra bind parameter, which is why it was picked over a modulo-based
+    row-sampling approach. The Trend page's own "Interval" dropdown
+    (`INTERVALS` in `TrendPage.jsx` — "every 1 sec"/"2 sec"/"5 sec"/.../"15
+    min", the literal "data show gap" asked for) is a frontend-only
+    translation on top of `maxPoints`, not a second backend knob:
+    `maxPointsFor(durationMs, intervalMs) = ceil(durationMs / intervalMs)`,
+    clamped to the same `[50, 5000]` range `main.py`'s `/range` endpoint
+    already clamps `maxPoints` to. A bucket's width (duration ÷ maxPoints)
+    IS the sampling interval, so this needed no backend change — just
+    computing `maxPoints` from a human interval instead of exposing the
+    raw point-count directly. When there's more raw data in the window than
+    one point per interval can show, the backend still averages per bucket
+    (the pre-existing NTILE path above) rather than literally only reading
+    every Nth row — i.e. "every 5 sec" means "one point summarizing each
+    5-second slice", not "skip rows until 5 seconds have passed". The Range
+    dropdown and this one are independent — changing either recomputes
+    `maxPoints` and refetches the current window.
+  - **Same column-drop resilience as Part Master, with the TIME column
+    playing the role Part Master's key column plays**: a configured
+    parameter whose `dbColumn` doesn't exist is dropped and the query
+    retried without it (collected into `warnings`, shown on the Trend page
+    as an orange banner naming the exact column — fix on Trend Config) —
+    one wrong parameter mapping doesn't take the whole chart down. The time
+    column itself is never droppable (no x-axis left without it) or a bad
+    **table** name — both propagate as a fatal error instead, translated by
+    `main.py`'s `_trend_error_detail` the same never-leak-raw-SQL way
+    `_part_master_error_detail` already does for Part Master (plus
+    `Invalid object name` for a bad table, which Part Master never hits
+    since its own table is fixed in code).
+  - **Live data is incremental polling, not a second WebSocket channel** —
+    on request ("use websocket or better option"): the historian tables are
+    written by something OUTSIDE this backend, so there's nothing for this
+    app to "push" on its own — it would have to poll the DB regardless of
+    transport, same as the PLC's own publish loop polls hardware. Polling
+    directly (`GET /api/trend/{id}/latest?since=<last known time>`, every
+    `LIVE_POLL_MS` = 3s, `TrendPage.jsx`) is simpler and just as real-time in
+    practice, without standing up a second always-on connection per open
+    tab. Each poll only asks for rows strictly newer than the last point
+    already held (`db_client.py`'s `query_trend_latest`) — never a re-read
+    of the whole table — and a transient poll failure is swallowed rather
+    than surfacing an error banner on every tick; the chart just keeps
+    showing its last good data until the next poll succeeds.
+    **The default/"jump to live" read is `GET /api/trend/{id}/tail?limit=N`
+    (`db_client.py`'s `query_trend_tail` — `SELECT TOP (N) ... ORDER BY
+    [time_col] DESC`, reversed back to chronological order), not a
+    bounds-then-range round trip.** There used to be a separate
+    `/api/trend/{id}/bounds` endpoint (`SELECT MAX(time_col)`, later
+    `TOP(1) ... ORDER BY DESC`) that found "latest" with one query, then a
+    second `/range` call fetched the `[latest-duration, latest]` window
+    around it — removed after repeatedly, reportedly still showing a stale
+    default window even once the bounds query itself was verified correct
+    on its own: splitting "what's latest" and "fetch the window around it"
+    into two separate requests left room for the two to disagree (a window
+    computed from a timestamp that was already a moment stale by the time
+    the second request landed, among other things). A single
+    ORDER-BY-DESC tail read can't drift from itself — whatever it returns
+    IS "the most recent N rows", and its own last point's timestamp becomes
+    `windowEnd`/`latestRef` directly, never a separately-computed one. `N`
+    is still `maxPointsFor(durationMs, intervalMs)` (Range × Interval), but
+    **this means the Range dropdown is no longer a literal time-window
+    guarantee for the default/live view** — it's "how many of the most
+    recent rows to ask for", which only spans the full selected duration
+    if the table's real logging rate is at least as fast as the selected
+    Interval (reasonable: Interval is itself meant to roughly describe the
+    data's own cadence). `/range` (still `query_trend_range`'s
+    COUNT-then-NTILE-bucket shape) is unchanged and still the ONLY path
+    used once paused/panned to an explicit past window (`shiftBy`,
+    `zoomToSpan`) — that case genuinely needs an exact `[start, end]`, which
+    a tail read can't express. **The default window is deliberately 5 min,
+    not a full hour** (`durationMs`'s initial state in `TrendPage.jsx`,
+    `DURATIONS[0]`) — on request, so the default view is cheap and
+    obviously "just the last few minutes", with Zoom or the back arrow
+    responsible for pulling in more history one bounded fetch at a time as
+    the user actually asks for it, never a wide window fetched eagerly on
+    first load just because the Range dropdown offers up to 7 days.
+    **If a freshly-rebuilt exe still shows what looks like a stale default
+    window after all this**, two things to check before suspecting this
+    code again: (1) Gotcha #10 — a generated exe only copies its seeded
+    config into the writable `config/` folder once, the very first time
+    it's read there, so re-testing a new build in the SAME output folder
+    never reaches a copy that already has `config/savedUserConfig.json` on
+    disk from an earlier run; delete that folder's `config/` subfolder, or
+    run the new exe in a fresh one. (2) **This feature reads the historian
+    SQL table, which is written by something OUTSIDE this app** (see this
+    whole section's opening paragraph) — if whatever writes that table logs
+    with its own delay/batching, the table's own true latest row can
+    legitimately be older than a live PLC-tag view (e.g. Movicon reading
+    tags directly) shows "right now", with nothing wrong in this app's
+    query at all. The fastest way to tell the two apart without going
+    through this app or Movicon: run `SELECT TOP (1) [time_col] FROM
+    [dbo].[<table>] ORDER BY [time_col] DESC` directly against the
+    configured database and compare that timestamp to the real wall clock
+    — if IT is already old, the lag is upstream of this app entirely.
+  - **CRITICAL — never build a start/end bound sent back to a `/range` (or
+    any windowed) query with `.toISOString()`.** The historian's time
+    column (`LocalCol`, `TrendTempData`/`TrendCurrentData`'s own sample
+    data confirms this) stores a NAIVE wall-clock value with no timezone at
+    all — the SAME table's own `TimeCol` next to it is UTC, and the two
+    differ by exactly the local UTC offset (IST, +5:30, confirmed from a
+    real row: `TimeCol 06:32:30` vs `LocalCol 12:02:30`). A point's `t`
+    arriving FROM the backend is correctly read with plain `new Date(t)` —
+    a date-time string with no 'Z'/offset is parsed as the browser's own
+    LOCAL time per spec, which is exactly right here since the historian's
+    "local" column and the browser's OS timezone are expected to agree
+    (both IST on a plant PC). But `Date.prototype.toISOString()` always
+    re-encodes to UTC with a trailing 'Z' — and SQL Server's implicit
+    string→`datetime2` conversion (datetime2 has no timezone concept to
+    convert INTO) just drops that 'Z' and takes the digits literally, no
+    offset re-applied. **Reported symptom**: the back arrow (and, before
+    that, any zoom/pan to a past window) jumped by exactly the local UTC
+    offset — a real "now, around noon" moment got serialized to its
+    UTC-equivalent string (`...T06:32...Z`), the 'Z' got silently dropped
+    SQL-Server-side, and the query ended up comparing against LocalCol
+    values of literally "06:32" — a real, different, earlier point same
+    day, not the one actually asked for. (This is also exactly why the
+    default/live `/tail` read was never affected: it does no date
+    arithmetic or string-building at all, just `ORDER BY ... DESC`.) Fixed
+    with `toLocalSqlIso(ms)` in `TrendPage.jsx` — formats an epoch using
+    the browser's own LOCAL getters (`getFullYear`/`getHours`/...), no 'Z',
+    exactly reversing how a point's `t` was parsed in, so what goes back to
+    SQL Server is numerically identical to what came out of it. **Every
+    future date sent FROM this page back TO a `/range`-style endpoint must
+    go through `toLocalSqlIso`, never `.toISOString()`** — this bug class
+    will silently reappear (shifted by whatever the deployment's local UTC
+    offset happens to be) the moment a plain `Date` method creeps back in.
+  - **Previous/Next/Jump-to-live controls shift a fixed-duration window, not
+    a raw pixel drag** — same reasoning as every other "keep it simple,
+    build what's askable inline" UI choice in this app: `«`/`‹` step back a
+    full/half window and pause Live, `›` steps forward half a window (only
+    when paused), `»` jumps straight back to the historian's latest row and
+    re-enables Live. The center button is the Live/Pause toggle itself
+    (▶/❚❚), reusing the exact same 5-button layout the earlier frontend-only
+    mock already had, just made fully functional instead of inert
+    placeholders.
+  - **Zoom (stretch/shrink the visible timeline, on request after the axis
+    only ever showed 3 fixed start/mid/end labels regardless of window
+    size)**: `durationMs` is no longer only ever one of the Range dropdown's
+    fixed presets — the `+`/`−` zoom buttons and the mouse wheel (scrolled
+    directly over the chart) both multiply/divide it by a factor
+    (`zoomByFactor`/the wheel handler's own `factor`, `TrendPage.jsx`),
+    clamped to `[MIN_DURATION_MS, MAX_DURATION_MS]` = `[10 sec, 30 days]`.
+    Both zoom around a **pivot time that stays visually stationary** —
+    window center for the buttons, the exact time under the cursor for the
+    wheel (`zoomToSpan`) — not just a resize anchored at the right edge like
+    `shiftBy` does. The wheel listener is added as a plain native
+    `addEventListener('wheel', ..., { passive: false })` rather than a React
+    `onWheel` prop, because React attaches wheel/touch listeners passively
+    by default — `e.preventDefault()` inside a passive listener is silently
+    ignored (the browser logs a warning and scrolls the page instead of
+    zooming the chart). Its closure is kept fresh via `onWheelRef` (updated
+    every render, read by a mount-only `addEventListener`) instead of
+    resubscribing the native listener on every state change. **The x-axis
+    itself is mapped by real time, not point index** — `xOfTime(t)` against
+    `windowStartMs`/`durationMs`, with `xOf(i)` now just
+    `xOfTime(pointMs(points[i]))` — replacing the old assumption that every
+    point was an equal time-step apart (true-ish for an NTILE-bucketed
+    window, false the moment the window is zoomed to where raw, unevenly-
+    timed rows show through). This is also why the axis now draws several
+    **"nice" time ticks** (`niceTickStep`) instead of the old fixed 3
+    labels: zooming in reveals progressively finer exact-time marks, which
+    was the actual ask ("want to see exact time interval on axis").
+    **`niceTickStep` is driven by the selected Interval (`intervalMs`), not
+    just the window span** — reported: with a 5 sec interval, the axis
+    showed 1-second-apart labels (11:05/11:06/11:07/...) instead of
+    5-second-apart ones landing on the actual sampled grid
+    (11:00/11:05/11:10/...), because the step was picked purely from "how
+    many nice-round-number ticks fit the span", with no floor tied to the
+    data's own resolution. Fixed by trying round MULTIPLES of `intervalMs`
+    first (the standard "1, 2, 5 × 10ⁿ" nice-number progression, scaled by
+    the interval) before falling through to the plain clock-based
+    `TIME_TICK_STEPS` (1 min/1 hr/1 day/...) — which only kicks in once
+    zoomed out far enough that even a 1000× interval multiple would be too
+    dense, at which point exact interval-alignment matters less than
+    familiar clock boundaries. The hover crosshair
+    (`onMove`) switched from an index-proportion guess to a binary search
+    for the nearest point by real timestamp, for the same reason. The Range
+    dropdown's `value={durationMs}` can show blank after a zoom moves it off
+    an exact preset — a known, accepted trade-off, not a bug; picking a
+    preset again or hitting Zoom still works correctly either way.
+    **Reported bug, now fixed**: zooming OUT while near the live edge showed
+    "future dates" on the axis — `zoomByFactor` expands symmetrically around
+    the window's CENTER, so widening the duration pushed the right edge
+    past the historian's own latest row into a span no data will ever
+    occupy; the axis still dutifully drew exact tick labels for that empty
+    future span, which is what looked like wrong/future dates. Fixed with
+    `latestRef` (a ref, not state — updated by `loadTail` (so the tab-switch
+    load, `jumpToLive`, and a live Range/Interval change all set it) and
+    every live-poll tick, i.e. every place that actually confirms the
+    historian's real latest row) and `capEnd(ms)` = `Math.min(ms,
+    latestRef.current)`, applied to every zoom/pan-computed end time
+    (`zoomToSpan`, `shiftBy`'s forward step) — the window now **slides
+    backward to stay within real data** instead of truncating or
+    overshooting, so "zoom out" always reveals strictly more HISTORY, never
+    empty future. **Also fixed in the same pass**: a mouse wheel fires many
+    events per scroll gesture; the original code fired one `/range` fetch
+    per tick. `pendingZoomRef` now accumulates the in-progress zoom target
+    across rapid ticks (each tick zooms further from where the PREVIOUS
+    tick was heading, not from the last value actually committed to state,
+    so a fast scroll still compounds correctly) while `zoomDebounceRef`
+    delays the real commit (state + the one `loadWindow` fetch) until 150ms
+    after scrolling settles — one network call per scroll GESTURE, not per
+    tick. Both refs are cleared on tab switch (`activeTrend?.id` effect) so
+    a zoom still debouncing for the trend being switched away from can't
+    fire 150ms later against the new tab's stale closure.
+  - **Parameter show/hide (the legend's checkboxes) never triggers a
+    refetch** — every parameter configured for the active trend is always
+    fetched together per window (the backend already caps total points at
+    `maxPoints` regardless of how many columns are requested, so fetching
+    all of them costs the same as fetching one), and hide/show is purely a
+    client-side filter over data already in memory. This keeps toggling a
+    series instant, at the cost of always transferring every configured
+    column even when most are hidden — acceptable since a trend kind's own
+    parameter count is small (a few dozen at most) compared to the row
+    count this feature is actually optimised against.
+  - **Download = the browser's own print-to-PDF, not a generated file** —
+    same no-new-dependency convention as everywhere else lacking a
+    dedicated library (this app has no PDF-generation library, and
+    `window.print()` already existed on the earlier mock's Print button);
+    the button's title text says so explicitly rather than implying a
+    literal file download. **Fullscreen** is new on this page — the
+    Fullscreen API (`element.requestFullscreen()`) on the page's own root
+    container, listening for `fullscreenchange` to flip the button's label;
+    nothing else in this app uses it yet, so if a future page wants the
+    same treatment, copy this pattern rather than reaching for a library.
+  - Hover crosshair + tooltip (nearest sample to the cursor, one line per
+    visible series) is plain inline SVG like the rest of the chart — no new
+    dependency — computed from the SVG element's own
+    `getBoundingClientRect()` against its `viewBox` coordinate space so it
+    stays correct regardless of how the page scales the chart responsively.
+- **Data Logger** (`datalogger.py` + `DataLoggerConfigPage.jsx`, sidebar:
+  CONFIGS > Data Logger Config): detects each wagon's GET/PUT event (pick
+  up / drop off a load) and writes LoadData/LoadDipTime/LoadPartDetails
+  records to SQL Server, following `GET_PUT_DATALOGGING.md`'s full
+  specification (a reference implementation for a different, Omron-based
+  plant — adapted here, not copied verbatim; see that file for the
+  complete original spec).
+  - **Config** (`DataLoggerConfigPage.jsx`, `config/dataLogger.js`): the 3
+    target tables (LoadData/LoadPartDetails/LoadDipTime — no "LoadData1",
+    this plant only has one LoadData table, removed on request from an
+    earlier draft that followed the reference spec's own optional extra
+    row) with user-editable Database/Table Name (same optional-Database-
+    means-cross-DB convention as Trend Config), a small ⓘ modal per row to
+    park a reference `CREATE TABLE` statement (pure documentation — this
+    app never runs DDL), and page-level **Load Station #** / **Unload
+    Station #** numbers that tell "a new load starts" and "a load
+    finishes" apart from a plain process-station dip. Saved into
+    `userCfg.dataLoggerConfig` = `{tables, loadStation, unloadStation}` — a
+    FIELD inside the already-exe-seeded `savedUserConfig.json`, so (per the
+    STANDING RULE above) no `exe_builder.py`/`MASTER_CONFIG_FILES` change
+    was needed. **On request, this reads whichever table names are
+    configured here, full stop** — it does NOT assume "live" vs. "a safe
+    parallel test copy"; that choice is entirely up to what's typed into
+    Table Name, same as every other DB-backed feature in this app.
+  - **Wagon GET/PUT tag addresses come from TWO sources, deliberately kept
+    separate** (on request): first, the spec's own database-driven tag
+    table (§3, `dbo.PY_Wagon_TagStore` — "WagonTagStore" on Data Logger
+    Config, `datalogger._load_wagon_tag_definitions`/`_read_wagon_tag_store`),
+    read only when a table name is actually set there — reloaded at most
+    every `TAGS_RELOAD_MIN` (5) minutes, not every poll tick, with a local
+    JSON cache (`wagon_tags_cache.json`, next to the exe) as a fallback if
+    a live read fails, same role as the spec's own cache file. Field
+    recognition mirrors spec §2.2's alias rules exactly
+    (`_match_field`/`_norm_tagname` — strip the row's own `W<wagonId>_`
+    prefix, normalize case/space/underscore, match against the same 6
+    field names everywhere else in this app already uses) — verified
+    against the spec's own example rows (`TagGroup='Wagon 1'`,
+    `TagName='W1_Stn_No'`, ...) and a mocked multi-row/IsActive=0 read, both
+    passing, during development. **Second source, the fallback whenever
+    WagonTagStore's table name is blank (the default)**: the existing
+    Station Info Column Config "Configure Part Number Tags" panel
+    (`wagonPartNumberTags` — Get/Put flag, station, year/month/date, load
+    number; see `plc_publisher.py`'s `_PART_NUMBER_FIELDS`/
+    `_wagon_part_number_source_tags`, directly reused via `import
+    plc_publisher` rather than re-implemented) — "the common one". Both
+    resolve to the identical `{wagon_id: {field: value}}` shape before
+    `_poll_once`'s event-detection logic ever sees them, so which source is
+    active is invisible past that point. **Deliberately not merged into one
+    config yet** — the plan is to prove the table-driven path works, then
+    consolidate onto whichever one the plant actually keeps using.
+    **No PLC tags exist anywhere in this app for an event's Hour/Minute/
+    Second** (only Year/Month/Date, from either source above) — event
+    timestamps use the logger process's own PC clock (date *and* time),
+    matching the spec's own documented fallback ("invalid → PC time, noted
+    in the log"). If real Hour/Minute/Second tags ever turn up, wire them
+    into `_process_event`'s `event_time` instead.
+  - **Must survive the main app's console/website being fully closed — so
+    it's a genuinely separate OS process, not an asyncio task inside the
+    main app.** The main app is one PyInstaller process (frontend+backend+
+    PLC-poll, all asyncio tasks per the architecture diagram above) —
+    closing it kills every task inside it, so a logger living in-process
+    could never outlive it. `main.py`'s `if __name__ == "__main__"` block
+    now checks `sys.argv` for `--datalogger-worker` FIRST, before importing
+    uvicorn/FastAPI at all: that mode runs only `datalogger.run_forever()`
+    and nothing else — no web server, no PLC-tag WebSocket, just the
+    logger. This worker gets its OWN PLC connection (a separate process
+    can't share the main app's in-memory `TagStore` or its held
+    connection) via `datalogger._get_client`, reusing `plc_publisher`'s own
+    brand-dispatch (`_plc_client`) and batched-read (`read_tags_batch`)
+    helpers rather than reinventing them — kept deliberately light (just
+    the 6 small per-wagon tags every 0.5s tick) specifically because the
+    real target PLC (Mitsubishi FX5U) has documented connection
+    sensitivity (see "The Mitsubishi PLC saga" above); a second,
+    independent connection from this worker is a real thing to watch for
+    during on-site testing, mitigated but not eliminated by reusing the
+    exact proven read pattern. **Station process values (Actual
+    Temperature/Current/PH, ...) are read ON DEMAND, only at the moment of
+    a dip event** (`_station_param_values`, spec §2.3's "read only AT the
+    event") — never continuously — by reusing the Station Info page's own
+    already-configured `stationParams` entries (no new config UI for this
+    mapping), so this worker never doubles the main app's own continuous
+    per-station PLC load.
+  - **Gated by its own App Builder checkbox — "Data Logger Config"
+    (`nav:datalogger-config`) reused as the gate, not just that config
+    page's sidebar visibility.** On request: unlike every other background
+    bit in this app (PLC polling, the tag WebSocket, ...), this one has a
+    real side effect — writing to the plant's own database — so it's
+    something a build deliberately opts into, not always-on.
+    `main.py`'s `_datalogger_enabled()` mirrors `pageSelection.js`'s own
+    `isPageEnabled` semantics exactly (missing from the saved selection =
+    enabled, only an explicit `false` disables it — same default as
+    everywhere else, so a build saved before this flag existed still
+    starts it). Checked at startup only — `restart_worker()` when enabled,
+    **`datalogger.stop_worker()` when not** (kills a worker an EARLIER
+    build may have started and left running, so turning this off and
+    rebuilding actually stops logging, not just hides the config screen).
+    The `--datalogger-worker` entrypoint itself also re-checks this flag
+    and exits immediately if disabled, closing the one loophole
+    restart/stop can't: something invoking that flag directly regardless
+    of what's selected. **Verified** (same isolated-scratch-config method
+    as the process-model test above, so nothing real was touched): all
+    three selection states — explicit `false`, explicit `true`, and the
+    key missing entirely — resolve to disabled/enabled/enabled exactly as
+    intended.
+  - **Singleton restart on every start** (`datalogger.restart_worker()`,
+    called from `main.py` right before `uvicorn.run`, every normal start —
+    manual double-click today, any future auto-start the same way): reads
+    a PID file (`datalogger_worker.pid`, next to the exe when frozen),
+    kills that PID if it's still alive (`taskkill /PID <pid> /T /F`,
+    Windows-only — this app's only deployment target), then spawns a fresh
+    worker fully detached (`CREATE_NO_WINDOW | DETACHED_PROCESS |
+    CREATE_NEW_PROCESS_GROUP`) so closing the main app's console afterward
+    does not touch it, and writes the new PID. **Every step here is
+    best-effort with a short timeout and swallows its own exceptions** —
+    this must never delay or break the main app's own startup. **Verified
+    live** (isolated scratch `SCADA_CONFIG_DIR`, no PLC/DB configured, so
+    nothing real was touched): starting it twice in a row correctly killed
+    the first worker and left exactly one running, both confirmed via
+    `Get-Process`. **Gotcha hit and fixed while building this**: the
+    spawned command must point at `main.py` (whose own `__main__` block
+    dispatches `--datalogger-worker`), never at `datalogger.py`'s own
+    `__file__` — that module has no such dispatch guard, so running it
+    directly as a script just imports it and exits immediately without
+    ever calling `run_forever()`, which looked exactly like "the worker
+    silently died instantly" until caught.
+  - **No data loss, no lag**: every detected event (after a 2-consecutive-
+    tick stable-read debounce, same intent as the spec's signature-
+    stability rule) is written to today's CSV immediately
+    (`datalog/datalog_YYYY-MM-DD.csv`, stdlib `csv` — this covers "and
+    excel": a CSV opens directly in Excel, no new dependency) and then
+    queued; a separate daemon thread (`_db_writer_loop`) drains that queue
+    and writes to SQL, so a slow/unreachable database can never block PLC
+    reading. A transient DB error (connection dropped, deadlock, timeout —
+    `_TRANSIENT_MARKERS`) retries the SAME event in place every
+    `DB_RETRY_SEC` up to `DB_EVENT_RETRIES` (~10 min) before giving up and
+    logging it as failed — never silently dropped, never blocks the next
+    event from being detected (only the writer thread stalls, not PLC
+    reading). Daily rotating text log (`logs/log_YYYY-MM-DD.txt`,
+    `LOG_RETENTION_DAYS`-purged) mirrors every console line.
+  - **Generic, column-drop-resilient DB writes** (`db_client.write_log_row`/
+    `log_row_exists`, new): writes spec-literal column names (`LoadNumber`,
+    `LoadInTime`, `Temperature1`, `PHValue`, ...) without needing to know
+    this plant's exact real schema up front — reuses the SAME
+    column-drop-and-retry shape already proven in `query_trend_range`/Part
+    Master's own insert/update (`_invalid_columns`), generalized into one
+    shared helper, rather than introducing a new "read `sys.columns` up
+    front" approach that would have been inconsistent with the rest of
+    this file. A bad column in `values` is dropped + warned; a bad column
+    in an UPDATE's own `key` (WHERE clause) is fatal, same reasoning as
+    Part Master's own key column. `None` values are never written. Event
+    classification (spec §7) — new load at Load Station, dip out/in at any
+    other station, load finished at Unload Station, Load No 0 skipped —
+    lives in `datalogger._process_event`.
+  - **Real schemas for all 4 tables (WagonTagStore, LoadData,
+    LoadPartDetails, LoadDipTime) confirmed against the real reference
+    database, no longer guesswork** — each Data Logger Config row's ⓘ
+    modal now holds that table's exact `CREATE TABLE` script verbatim
+    (not hand-written), and `_process_event`'s own writes were checked
+    column-for-column against them, catching two real things:
+    1. **`Shift` is `NVARCHAR(255)` in both LoadData and LoadPartDetails,
+       not numeric** — `_process_event` now passes `str(_shift_for(...))`,
+       not the raw int it used to.
+    2. **`LoadPartDetails` is now actually written to** (it never was
+       before this check) — spec §7.1 step 4's "same row as LoadData,
+       minus LoadInTime/LoadOutTime, plus `DateTimeCol`=t" is confirmed to
+       match this table's real columns exactly, so a basic row
+       (`LoadNumber`/`DateTimeCol`/`Shift`/`Operator`/`Status`) is now
+       inserted here alongside every new-load LoadData insert — optional,
+       same "blank table name = skip" rule as everywhere else. This also
+       means the EXISTING Part Number lookup (`query_part_name`, which
+       reads FROM this same table) now has real rows to find once this
+       runs, instead of relying on something else populating it.
+    `SetCurrentAnodic`/`SetCurrentZinc` (confirmed real columns on
+    LoadData, spec's own default-to-0 on a new load) are now written as
+    `0` too, instead of being left unset. **LoadDipTime's own writes
+    needed no changes at all** — `_KIND_TO_COLUMN`'s target names
+    (`Temperature1`/`ActualCurrent`/`AvgCurrent`/`SetCurrent`/`PHValue`)
+    and the dip-in/dip-out column names (`LoadNo`/`StationNo`/
+    `DipInTime`/`DipOutTime`/`Status`/`isStationDipTimeExceed`) already
+    matched the real schema exactly, confirmed by this same check.
+  - **Still explicitly deferred, not built**: Next Load fields beyond the
+    basic row above (PartNumber/CustomerName/AreaperPart/... — all real
+    columns on LoadData/LoadPartDetails, confirmed, just not populated) —
+    no PLC tag config exists anywhere in this app for these yet; add them
+    the same way Part Number's own 6 tags were added, once real addresses
+    are known. The dip-in duplicate check is simplified to `(LoadNo,
+    StationNo)` rather than the spec's own 06:00–06:00 production-day
+    window — revisit if a load ever genuinely needs to dip at the same
+    station twice. **Real end-to-end event logic (an actual wagon GET/PUT
+    against the real PLC) still hasn't been verified on-site** — only the
+    schema/column-name level has been checked, not the live behavior; only
+    the user can confirm that by watching the logs/CSV against actual
+    wagon moves, I don't have PLC/DB access to do that myself.
+  - **Station-level dip values and event timing are now fully dynamic,
+    driven by the real Wagon Tag Store export the user provided** (a real
+    `PY_Wagon_TagStore` seed script, not the earlier reference-plant
+    sample) — nothing about which stations exist, how many share one tag,
+    or which fields are available is hardcoded anywhere in `datalogger.py`:
+    - `_read_tag_store` now also reads the table's **"Station"** rows
+      (previously ignored) — `DbColumn` is used verbatim as the target
+      write column (no kind→column translation needed, unlike the
+      `stationParams` fallback), and `StationNos` is parsed dynamically by
+      `_parse_station_nos` — a single number, a comma list, or an `A-B`
+      range (or any mix, e.g. `'11-14,18'`), confirmed against the real
+      rows (one tag shared across stations 11–14 correctly expands to all
+      four). `_station_tag_store_values` is the preferred path in
+      `_process_event`'s dip-out branch; the old `stationParams`-based
+      `_station_param_values` is now only the fallback for a station the
+      tag store doesn't cover.
+    - **Hour/Minute/Second tags exist in the real table** (previously
+      believed absent app-wide) — added to `OPTIONAL_FIELDS` (required
+      fields stay the original 6, so the common-config fallback — which
+      never has these 3 — still works unchanged). When present, the
+      event's timestamp is built from the PLC's own exact
+      year/month/day/hour/minute/second instead of the worker's PC clock;
+      an invalid PLC value (caught via `ValueError`) still falls back to
+      PC time, matching the spec's own documented behavior. The per-wagon
+      stable-read **signature** now includes hour/minute/second too (spec
+      §5's own fuller signature) so two genuinely different same-day
+      events aren't mistaken for one already-processed event.
+    - **`LoadType`** (also a real per-wagon tag, `W1_Load_Type` etc.) is
+      now read and written into `LoadData.LoadType` (confirmed real
+      column) on a new load, instead of being left blank.
+  - **Reported and fixed**: the user's own real tag-store script states
+    "unloading station = 43" — but `dataLoggerConfig.unloadStation` was
+    saved as `66` (the OLD reference-spec default, never corrected when
+    the real value was configured). A PUT at station 43 would have been
+    silently misclassified as a plain dip-in instead of "load finished",
+    and `LoadData.Status` would never have closed out. Fixed by updating
+    the saved value directly to `43`.
+  - **Confirmed by the user**: that same real script's own comment flagged
+    wagon tags as "PLC 1" and station/temperature/current tags as "PLC 2",
+    asking the implementer to confirm both are reachable from one
+    connection — **confirmed: it's one physical PLC, both tag sets are
+    readable from it.** `datalogger.py`'s existing single-connection design
+    (one `_get_client`, reused for the wagon-tag reads and every on-demand
+    station read) already matched this, so no code change was needed —
+    this was purely a design assumption to verify, not a gap to fix.
+  - **`LoadPartDetails`'s real schema is NOT the RahulTechBarrelLine
+    reference one — it's structured entirely differently, confirmed from
+    the user's own real `CREATE TABLE` script for `SVI_STDB`.** No
+    `Shift`/`Operator`/`Status` columns exist on it at all; instead it's
+    built around the exact same 8 fields Part Master already shows
+    (`PartNumber`/`PartName`/`CustomerName`/`PartDescription`/
+    `SurfaceAreaPerPart`/`WeightPerPart`/`AnodicCleaningCD`+`Current`/
+    `AlkalineZincCD`+`Current`), plus `TotalWeight`/`Quantity`/
+    `TotalSurfaceArea`/`LoadType`(`int`, not `nvarchar` like LoadData's own
+    `LoadType`)/`LoadNumber`/`DateTimeCol`. `_process_event`'s write here
+    was trimmed to exactly `LoadNumber`/`DateTimeCol`/`LoadType` (the
+    `Shift`/`Operator`/`Status` columns it used to send would've just been
+    silently dropped + warned every time via `write_log_row`'s resilience —
+    harmless, but noisy, for columns that will never exist on this table).
+    The richer Part-Master-style fields are the "Next Load" data the spec
+    itself calls optional — still explicitly deferred, no PLC tag/selection
+    mechanism wired up for them yet. Both `config/dataLogger.js`'s and
+    `db_client.py`'s reference `createTableSql` for this table were
+    replaced with the real script (constraint renamed
+    `PK_py_LoadPartDetails`, not the original `PK_LoadPartDetails` — that
+    name collided with the real LIVE table's own PK the first time the user
+    ran it, since SQL Server constraint names must be unique per-database,
+    not just per-table; a `DROP TABLE IF EXISTS` guard was added too).
+  - **`LoadDipTime`'s real schema also differs from the RahulTechBarrelLine
+    reference, in a way that would have been a genuine blocking bug: its
+    own load-identifying column is `LoadNumber`, not `LoadNo`.** Since
+    `LoadNo` was used as the dip-out UPDATE's own WHERE key
+    (`write_log_row` treats a bad KEY column as FATAL, by design — no
+    fallback possible for "which row do I even mean"), **every dip-out
+    write would have failed outright** once deployed; the dip-in duplicate
+    check (`log_row_exists`, which also doesn't tolerate a bad WHERE
+    column) would have failed the same way. Fixed in `_process_event`
+    (both the dip-out `key=` and the dip-in insert/duplicate-check) —
+    `LoadNo` → `LoadNumber` throughout. **Also found**: the real table's
+    temperature/pH/amp/voltage columns are named completely differently
+    too — `TemperatureActual` (not `Temperature1`), `ActualpH` (not
+    `PHValue`), `AmpHr` (not `Amp`), `ActualVoltage` (not `Voltage1`) —
+    `SetCurrent`/`ActualCurrent`/`AvgCurrent` were already correct.
+    `_KIND_TO_COLUMN` (the `stationParams` fallback path) was updated to
+    match. **Critical follow-up the user still needs to do, which this app
+    can't do for them**: the WagonTagStore table's own `DbColumn` values
+    (real DATA in that table, not code) still say `Temperature1`/
+    `PHValue`/`Amp`/`Voltage1` for the affected Station rows — and that
+    tag-store path is tried BEFORE the `_KIND_TO_COLUMN` fallback, so until
+    those rows' `DbColumn` values are corrected to match the real schema
+    above, temperature/pH/amp values will keep silently getting dropped
+    (warned, not fatal) on every dip-out write, even with this code fix in
+    place. Gave the user a corrective `UPDATE dbo.PY_Wagon_TagStore SET
+    DbColumn = ...` script for this. **Also fixed the same ALTER-TABLE-
+    targets-the-wrong-table mistake as LoadPartDetails's own script**: the
+    user's original script created `[dbo].[py_LoadDipTime]` correctly but
+    then ran `ALTER TABLE [dbo].[LoadDipTime] ADD DEFAULT ...` (missing the
+    `py_` prefix) — which hit the LIVE table (already having that default)
+    instead of the new copy, causing "Column already has a DEFAULT bound
+    to it." Fixed in the reference `createTableSql` by qualifying the
+    ALTER with the same `py_` table name the CREATE TABLE actually used.
+- **Settings sub-screens' per-station address fields** (`TemperatureSettingsPage.jsx`
+  the first one built this way; `settingsPages.js` lists several more still to
+  come — Alarm Time, Spray Pump, Drip Tray Bypass, Dunking, Program Selection —
+  build each the same way): a Settings sub-screen's own fields come in two
+  different kinds, and must be told apart —
+  1. **A shared entity already used elsewhere** (so far: Actual Temperature,
+     one of `tagConfig.js`'s `PARAM_KINDS`) — the Settings screen must edit
+     the exact same `userCfg.stationParams` entry Name Config / Column Config
+     already do (`findStationParamEntry`/`setStationParamAddress`, same
+     `STATION_<id>_P<index>` tag), **not** create a second, independent
+     address for the same physical PLC register. Getting this wrong (as the
+     original `TemperatureSettingsPage.jsx` did — its "Actual Temp" column
+     read a tag name, `Tank_<id>_Temp`, that nothing in the backend has ever
+     published) silently shows "—" forever, since no address is configured
+     anywhere for that made-up name. **The screen's rows must also be
+     filtered down to only the stations that already have that entity
+     configured** — on request, after a first draft listed every configured
+     station (most of a 66-tank plant carries no temperature sensor at all —
+     baskets/racks-only tanks, load/unload stations, ...), burying the
+     handful that actually matter among dozens of irrelevant rows. A station
+     gets added to Temperature's list the moment "Actual Temperature" is
+     added to it via Name Configuration's "+ Add Parameter" — never by being
+     listed here directly; this screen has no "+Add Station" of its own, it
+     only reflects what's already configured there. The same filter-to-
+     relevant-stations rule applies to any future kind-driven Settings
+     screen (e.g. a PH-based one would filter on "Actual PH" the same way).
+     Its data type is edited the same place its address is — a per-row
+     dropdown next to the address box, since (unlike Low/High Set Point
+     below) a shared entity's type already lives per-station on its own
+     `stationParams` entry, not shared across stations
+     (`setStationParamType` in `tagConfig.js`, the same entry
+     `setStationParamAddress` edits, just its `type` field instead).
+  2. **A field specific to that one screen** (Temperature's Low/High Set
+     Point) — its own per-station address, configured the same "+Add
+     Column"-style way as every other address column in the app (plain
+     editable address input per station, plus a start-address box in the
+     column header that auto-fills every row incrementally on blur — same
+     letters-prefix + zero-padded-number scheme as Load Number/custom
+     columns), but kept in its **own** structure rather than folded into the
+     generic Column Config "+Add Column" one — a Settings screen's fields are
+     fixed by its own code, not user-named, and mixing them into Column
+     Config's `stationExtraCols` would clutter that page (meant to be a
+     config-screen-spanning generic mirror) with screen-specific fields that
+     don't belong there. **The start-address array-fill must build the whole
+     updated addresses object in ONE local pass before saving once — not
+     call the per-row save handler once per row in the loop.** The latter
+     (`TemperatureSettingsPage.jsx`'s first version) looked right but
+     silently filled only the LAST row: every call in that `rows.forEach`
+     reads the same `settingsFieldAddresses` prop (a snapshot from that
+     render — React doesn't re-render between synchronous calls in a loop)
+     and immediately pushes its own one-station update straight to the
+     parent, so each save in the loop overwrote the previous one's change
+     instead of building on it. Same stale-snapshot shape as Gotcha #7
+     below, just inside one component's own loop instead of across several
+     chained `handleSave*` props — the fix is the same shape too: accumulate
+     every row's change into one local variable first (chaining
+     `setSettingsFieldAddress` calls on it), then call
+     `onSaveSettingsFieldAddresses` exactly once with the final result. Any
+     future per-station array-fill built the same auto-save-per-edit way
+     (no local draft + explicit Save button, unlike Column Config's) must
+     follow this same one-save-at-the-end shape. Source of truth: `userCfg.settingsFieldAddresses`
+     → `{pageId: {fieldId: {stationId: address}}}`
+     (`getSettingsFieldAddress`/`setSettingsFieldAddress` in `tagConfig.js`),
+     published as `STATION_<id>_SET_<pageId>_<fieldId>`
+     (`settings_field_tag_name`/`_settings_field_tags` in `plc_publisher.py`
+     — frontend and backend must agree on this exact naming, same convention
+     as every other per-station tag). Each field's data type is **one choice
+     per field, user-editable via a dropdown in that field's column header**
+     (`TAG_DATA_TYPES`, same list as every other data-type choice in the
+     app) — shared by every station's address for that field, same
+     per-column-not-per-row shape as a Column Config "+Add Column" column's
+     own `dataType`. Source of truth: `userCfg.settingsFieldTypes` →
+     `{pageId: {fieldId: dataType}}` (`getSettingsFieldType`/
+     `setSettingsFieldType` in `tagConfig.js`), defaulting to `"int16"` when
+     never set — both `_settings_field_tags` (backend) and
+     `getSettingsFieldType` (frontend) must keep defaulting the same way.
+     (An earlier draft fixed this in code, `SETTINGS_FIELD_TYPES` in
+     `plc_publisher.py`, not user-selectable at all — removed on request in
+     favor of the editable dropdown.) This is purely address
+     **configuration** (what PLC register to read), same as every other
+     config page in this app — none of them write to the PLC (see
+     `write_tag` on the PLC client classes: implemented, but no REST endpoint
+     anywhere in `backend-fastapi/main.py` calls it — this app is read-only
+     against the PLC today). **Each field is one editable address box per
+     station, pre-filled with whatever's already configured, plus its own
+     data-type dropdown AND a read-only live-value line underneath, for all
+     three fields alike** (an intermediate draft removed the live-value line
+     for consistency across the three cells, then removed it for Actual Temp
+     specifically too — on request, after that left the screen showing only
+     the raw tag address/number, with no way to see the actual reading
+     without leaving the page; restored for good on request, same
+     `grpcTags`/`grpcConnected` prop every other live value in the app
+     already reads — this is NOT a second poll, just a display of the one
+     continuous stream `plc_publisher.py` already publishes). Low/High Set
+     Point's live tag name is `STATION_<id>_SET_temperature_<fieldId>`
+     (`settings_field_tag_name` in `plc_publisher.py`); Actual Temp's is
+     `STATION_<id>_P<index>` (`station_param_tag_name`) — same conventions
+     used everywhere else these tags are read. Adding real PLC-write
+     capability (an
+     operator typing a value here and having the app push it to the PLC)
+     would be a new, separate feature — ask before building that, it's a
+     materially different risk profile (writing to a live industrial
+     controller) from every other feature in this file so far. **Inside a
+     generated exe (`isFrozen`, passed into this page's `pageContext` the
+     same way `filterNav` already uses it), the whole screen switches to a
+     plain read-only display of just the three live values** — no address
+     boxes, no type dropdowns, no array-fill start-address box in the
+     header. Reported: a deployed exe showed the configured tag address and
+     its data type right alongside the value, which only makes sense during
+     the one-time setup done in this dev app before building — a client
+     operator in the field has no use for either and no business editing
+     them from a running plant exe. Any future Settings sub-screen built
+     the same two-kind-of-field way must gate its edit widgets on `isFrozen`
+     the same way, keeping the live-value display itself unconditional.
 - **Master Config export/import** (`AppBuilderPage.jsx`): added because this app
   is now expected to be used across multiple client projects over time, and the
   only thing kept from an older one might be its built exe — with no way to get
@@ -542,6 +1433,17 @@ bug, or a wrong port — not a wrong protocol.
   inside an already-listed file (e.g. another key in `userCfg`) needs no
   change here — it's already covered since the whole file is exported
   wholesale, not field-by-field.
+  **Re-audited after the Trend and Data Logger features (including Data
+  Logger's own App Builder enable/disable flag) — all three lists still
+  match, nothing to add.** Everything those features persist is either a
+  field inside `savedUserConfig.json` (`trendConfig`, `dataLoggerConfig`)
+  or reuses `savedPageSelection.json` (`nav:datalogger-config`), both
+  already-listed files. Data Logger's OWN runtime files —
+  `datalogger_worker.pid`, `wagon_tags_cache.json`, `logs/`, `datalog/` —
+  are deliberately NOT here: a PID means nothing on another machine, the
+  tag cache is a derived copy of DB rows, and the log/CSV folders are
+  operational output, none of it is user-entered config to back up or
+  restore.
 
 ## Gotchas (don't repeat these)
 
@@ -620,6 +1522,49 @@ bug, or a wrong port — not a wrong protocol.
    Surfaced while building Master Config export/import (see Feature notes),
    the first thing to round-trip a file through this function outside of a
    normal exe save.
+9. **`tag_store.py`'s WebSocket replay-on-connect must send `get_all()` (every tag
+   ever published, merged), never a single most-recent `set_many()` call's batch.**
+   Several independent things call `store.set_many()` with their own small slice —
+   the main per-tick PLC batch, `_resolve_wagon_part_numbers`'s own
+   `set_many([(STATION_<id>_PARTNUMBER, ...)])` calls, custom extra-column
+   publishes — each overwriting whatever "last batch" meant before. A `last_batch()`
+   that just returned the most recent call's list (now removed) meant a client
+   that (re)connects only sees whichever one of those several calls happened to
+   run last, which is effectively random — in practice, Part Number nearly always
+   lost, since it's a small separate call sandwiched between much larger, more
+   frequent main-batch publishes. **Reported symptom**: Part Number only ever
+   showed up on Station Wise Info while a live Put event streamed in *during* that
+   page view; refreshing the page (or just opening it after the event already
+   happened) showed nothing until the next live event, even though the backend
+   poller — and the Part Number resolver with it — run continuously from exe
+   startup, independent of any page being open. The poller/resolver were never the
+   problem; `main.py`'s `/`/`/ws` handler replaying `store.last_batch()` instead of
+   `store.get_all()` was. Fixed by sending `get_all()` on connect — `get_all()`
+   already correctly merges every tag by name (`self._tags[name.lower()] = tag`),
+   it just wasn't what got replayed. **Any future change to what a reconnecting
+   client sees first must keep using `get_all()`, not reintroduce a "most recent
+   batch only" shortcut** — the number of independent `set_many()` callers only
+   grows over time, so "last batch" gets less representative of true current state
+   with every new one added.
+10. **A generated exe only ever copies its bundled seed config into the
+    writable `config/` folder once — the very first time that file is read
+    and doesn't exist yet there** (`config_store.py`'s `_seed_path`/
+    `read_json_text`: `if not path.exists(): ... copy seed ...`). This is
+    deliberate — it's what lets an operator's own live edits inside a
+    deployed exe survive that exe being replaced with a newer build later —
+    but it means **rebuilding the exe after a config change (e.g. new
+    addresses added in the dev app) does NOT reach a copy that's already
+    been run once in that same folder**: its `config/savedUserConfig.json`
+    (and the other seeded files) already exist from the earlier run, so the
+    new build's freshly-baked seed is never copied over them, and it keeps
+    reading the stale data it already has on disk. If a newly-rebuilt exe
+    still doesn't show a config change that's confirmed correct in the dev
+    app (e.g. "Low/High Set Point not showing a value" when the backend
+    wiring and the saved addresses are both right), check this before
+    suspecting a code bug: delete that build/test folder's `config/`
+    subfolder (or just the one changed `saved*.json` file) before running
+    the new exe, or run it in a fresh folder, so its seed actually gets
+    copied in.
 
 ## Dev workflow
 

@@ -1,0 +1,24 @@
+claude --resume bb4d88a3-928b-4476-aa99-40758019e5ec
+claude --resume bb4d88a3-928b-4476-aa99-40758019e5ec
+claude --resume bb4d88a3-928b-4476-aa99-40758019e5ec
+claude --resume bb4d88a3-928b-4476-aa99-40758019e5ec
+claude --resume bb4d88a3-928b-4476-aa99-40758019e5ec
+
+
+ Terminal 1 — backend:
+  cd D:\Protovec\SignalR\webapp\indiscadapy\backend-fastapi
+  venv\Scripts\activate
+  uvicorn main:app --port 8000
+
+  Terminal 2 — frontend:
+  cd D:\Protovec\SignalR\webapp\indiscadapy\frontend
+  npm run dev
+
+  Then open http://localhost:5174/.
+
+
+  .\venv\Scripts\python.exe main.py
+
+
+
+

@@ -1,0 +1,13 @@
+{
+  "name": "scada-backend",
+  "version": "1.0.0",
+  "description": "Node.js gRPC client — reads live tag stream from ScadaServer",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.10.0",
+    "@grpc/proto-loader": "^0.7.0"
+  }
+}

@@ -1,24 +1,13 @@
-// Program Selection screen values, kept in localStorage like the app's other
-// page-level settings. Strings as typed; an empty box means "no value".
-//   { selected: "3", running: "2" }
-//
-// Local copy only; pushing these to the PLC is a separate step.
+// Program Selection screen fields. Each is a single address+type+live-value
+// field (not per-station/per-wagon) — same technique as
+// TemperatureSettingsPage.jsx, persisted in userCfg.settingsFieldAddresses/
+// settingsFieldTypes under pageId 'program-selection', keyed by the fixed
+// synthetic entity id 'global' since there's only ever one of each
+// (see ProgramSelectionPage.jsx).
 
 export const PROGRAM_FIELDS = [
   { id: 'selected', label: 'Program Selection' },
   { id: 'running',  label: 'Program Running' },
 ];
 
-const KEY = 'scada_program_selection_v1';
-
-export function loadProgramValues() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(KEY));
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-  } catch {}
-  return {};
-}
-
-export function saveProgramValues(values) {
-  localStorage.setItem(KEY, JSON.stringify(values));
-}
+export const PROGRAM_ENTITY_ID = 'global';

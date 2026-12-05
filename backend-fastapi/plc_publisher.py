@@ -145,6 +145,24 @@ def _mode_tags(saved_cfg: dict) -> list[tuple[str, str, str]]:
     return _wagon_bool_subtags(saved_cfg, ("autoTag", "manualTag", "serviceTag"))
 
 
+def _tray_slide_tags(saved_cfg: dict) -> list[tuple[str, str, str]]:
+    """Every configured dip tray's own slide-direction tag (Dip Tray
+    Config) that has both a name and a PLC address set — skipped
+    otherwise, same "blank = not configured" convention as every other
+    optional tag here; the frontend then falls back to its own simulated
+    rule (see WagonScada3D.jsx's Wagon3D). Unlike wagonTags (a dict keyed
+    by wagon id), dipTrays is a flat list — one entry per wagon that
+    actually has a tray, fully opt-in (Dip Tray Config)."""
+    out = []
+    for dt in saved_cfg.get("dipTrays") or []:
+        tag = dt.get("slideTag") or {}
+        name = (tag.get("name") or "").strip()
+        address = (tag.get("address") or "").strip()
+        if name and address:
+            out.append((name, address, tag.get("type") or "bool"))
+    return out
+
+
 def station_param_tag_name(station_id, index: int) -> str:
     """The published tag NAME for one station parameter entry (Station Info
     page's flexible label/address/type/unit list) — synthesized, since the
@@ -403,6 +421,7 @@ def _poll_once(store: TagStore) -> None:
             + _addressed_tags(user_cfg, "wagonTags", "int16")
             + _lift_tags(user_cfg)
             + _mode_tags(user_cfg)
+            + _tray_slide_tags(user_cfg)
             + _station_param_tags(user_cfg)
             + _load_number_tags(user_cfg)
             + _station_extra_col_tags(user_cfg)

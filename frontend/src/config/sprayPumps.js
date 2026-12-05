@@ -1,19 +1,14 @@
-// Spray pump panel: which pumps exist, which live tags drive their status
-// LEDs, and where the two rotary-switch positions are kept.
+// Spray pump panel: which pumps exist, and where the two rotary-switch
+// positions are kept.
 //
-// Tag names below are placeholders for the plant's real ones — change them
-// here (and only here) once the PLC tag list is known. Lookup is
-// case-insensitive.
+// Each pump's Healthy/Scrubber Healthy/Output Status tag is no longer
+// hardcoded here — it's a configurable address+type field, same technique
+// as TemperatureSettingsPage.jsx, persisted in userCfg.settingsFieldAddresses/
+// settingsFieldTypes under pageId 'spray-pump' (see SprayPumpPage.jsx).
 
 export const SPRAY_PUMPS = [
-  {
-    id: 'pump1', label: 'Spray Pump 1', station: 37,
-    tags: { healthy: 'SprayPump1_Healthy', scrubberHealthy: 'SprayPump1_ScrubberHealthy', outputStatus: 'SprayPump1_OutputStatus' },
-  },
-  {
-    id: 'pump2', label: 'Spray Pump 2', station: 60,
-    tags: { healthy: 'SprayPump2_Healthy', scrubberHealthy: 'SprayPump2_ScrubberHealthy', outputStatus: 'SprayPump2_OutputStatus' },
-  },
+  { id: 'pump1', label: 'Spray Pump 1', station: 37 },
+  { id: 'pump2', label: 'Spray Pump 2', station: 60 },
 ];
 
 // Shared with every other screen that has status LEDs; re-exported so this

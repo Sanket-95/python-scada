@@ -1,106 +1,183 @@
-import { useRef, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { ALARM_TIME_ROWS } from '../config/alarmTimes';
 import {
-  ALARM_TIME_ROWS, ALARM_TIME_COLUMNS, loadAlarmTimes, saveAlarmTimes,
-} from '../config/alarmTimes';
+  TAG_DATA_TYPES, getSettingsFieldAddress, setSettingsFieldAddress,
+  getSettingsFieldType, setSettingsFieldType,
+} from '../config/tagConfig';
 
 const T = {
   panelBg: '#FFFFFF', cardBg: '#F4F5FA', cardHdr: '#E8EBF4', border: '#C4C8D4',
   accent: '#1565C0', ok: '#2E7D32', danger: '#C62828',
-  textWh: '#1A2035', textDim: '#8090A8',
+  textWh: '#1A2035', textLt: '#3A4F6A', textDim: '#8090A8',
 };
 
-const COLS = `170px repeat(${ALARM_TIME_COLUMNS.length}, 1fr)`;
+const PAGE_ID = 'alarm-time';
 
-// '' means "no value"; anything else must be a number, and a time can't be negative.
-const badValue = v => v !== '' && !(Number.isFinite(Number(v)) && Number(v) >= 0);
-
-const cellInput = bad => ({
-  width: '100%', boxSizing: 'border-box', padding: '8px 10px', fontSize: 13, fontWeight: 600,
-  fontFamily: 'inherit', textAlign: 'right', outline: 'none', borderRadius: 6,
-  background: '#FFFFFF', color: T.textWh,
-  border: `1.5px solid ${bad ? T.danger : T.border}`,
+const addrInput = () => ({
+  width: '100%', boxSizing: 'border-box', padding: '6px 8px', fontSize: 12.5, fontWeight: 600,
+  fontFamily: 'inherit', textAlign: 'center', outline: 'none', borderRadius: 6,
+  background: '#FFFFFF', color: T.textWh, border: `1.5px solid ${T.border}`,
 });
 
-// The saved shape: empty and invalid cells are both dropped, so an in-progress
-// bad value in one cell never gets persisted just because another cell nearby
-// was blurred (each cell still shows exactly what was typed on screen).
-function tidy(times) {
-  const out = {};
-  for (const [row, cols] of Object.entries(times)) {
-    const kept = Object.fromEntries(Object.entries(cols || {}).filter(([, v]) => v !== '' && !badValue(v)));
-    if (Object.keys(kept).length) out[row] = kept;
-  }
-  return out;
+const liveValueStyle = { textAlign: 'center', fontSize: 11, fontWeight: 700, color: T.ok, marginTop: 3 };
+const frozenValueStyle = { textAlign: 'center', fontSize: 15, fontWeight: 700, color: T.ok };
+
+// Row label cell — row's own data type + array-fill box live here (not a
+// column header), since rows, not columns, are the field on this screen —
+// the transpose of TemperatureSettingsPage.jsx's layout, same underlying
+// StartAddrBox/FieldTypeSelect mechanism.
+function StartAddrBox({ onFill }) {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const commit = () => {
+    const start = value.trim();
+    if (!start) return;
+    const m = start.match(/^([A-Za-z]+)(\d+)$/);
+    if (!m) { setError('e.g. D500'); return; }
+    setError('');
+    onFill(m[1], m[2]);
+  };
+  return (
+    <div style={{ marginTop: 4 }}>
+      <input value={value} placeholder="start addr, auto-fill" onChange={e => setValue(e.target.value)}
+        onBlur={commit} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+        style={{
+          width: '100%', boxSizing: 'border-box', padding: '4px 6px', fontSize: 10.5, fontWeight: 600,
+          fontFamily: 'inherit', textAlign: 'center', outline: 'none', borderRadius: 4,
+          background: '#FFFFFF', color: T.textLt, border: `1px solid ${T.border}`, letterSpacing: 0.3,
+        }} />
+      {error && <div style={{ fontSize: 9.5, color: T.danger, textAlign: 'center', marginTop: 2 }}>{error}</div>}
+    </div>
+  );
 }
 
-export default function AlarmTimeSettingsPage() {
-  const [values, setValues] = useState(loadAlarmTimes);
-  const [flash, setFlash] = useState(false);
-  const flashTimer = useRef(null);
+function FieldTypeSelect({ value, onChange }) {
+  return (
+    <select value={value} onChange={e => onChange(e.target.value)} style={{
+      width: '100%', boxSizing: 'border-box', padding: '3px 4px', fontSize: 10, fontWeight: 700,
+      fontFamily: 'inherit', textAlign: 'center', outline: 'none', borderRadius: 5, marginTop: 4,
+      background: '#FFFFFF', color: T.accent, border: `1px solid ${T.border}`,
+    }}>
+      {TAG_DATA_TYPES.map(t => <option key={t.id} value={t.id}>{t.id}</option>)}
+    </select>
+  );
+}
 
-  const setCell = (row, col, value) => {
-    setFlash(false);
-    setValues(v => ({ ...v, [row]: { ...v[row], [col]: value } }));
+const Row = memo(function Row({ frozen, no, label, type, onChangeType, onFill, wagons, addrs, lives, onChangeAddr }) {
+  return (
+    <div style={{
+      display: 'grid', gridTemplateColumns: `220px repeat(${wagons.length}, 1fr)`, gap: 12, alignItems: 'center',
+      padding: '7px 16px', borderBottom: `1px solid ${T.border}55`,
+      background: no % 2 ? T.panelBg : T.cardBg,
+    }}>
+      <div>
+        <span style={{ fontSize: 13, fontWeight: 700, color: T.textWh }}>{label}</span>
+        {!frozen && <>
+          <FieldTypeSelect value={type} onChange={onChangeType} />
+          <StartAddrBox onFill={onFill} />
+        </>}
+      </div>
+      {wagons.map(w => (
+        frozen ? (
+          <div key={w.id} style={frozenValueStyle}>{lives[w.id]}</div>
+        ) : (
+          <div key={w.id}>
+            <input value={addrs[w.id] || ''} placeholder="address" style={addrInput()}
+              onChange={e => onChangeAddr(w.id, e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+            <div style={liveValueStyle}>{lives[w.id]}</div>
+          </div>
+        )
+      ))}
+    </div>
+  );
+});
+
+// wagons / grpcTags / grpcConnected / isFrozen / settingsFieldAddresses /
+// onSaveSettingsFieldAddresses / settingsFieldTypes / onSaveSettingsFieldTypes
+// come from the app shell through SettingsPage's pageContext — same props
+// TemperatureSettingsPage.jsx uses, just keyed by wagon id here instead of
+// station id (tagConfig.js's getter/setter helpers don't care which).
+export default function AlarmTimeSettingsPage({
+  wagons = [], grpcTags = {}, grpcConnected = false, isFrozen = false,
+  settingsFieldAddresses = {}, onSaveSettingsFieldAddresses,
+  settingsFieldTypes = {}, onSaveSettingsFieldTypes,
+}) {
+  const liveOf = tagName => {
+    const live = grpcConnected ? grpcTags[tagName] : null;
+    const num = live ? Number(live.value) : NaN;
+    return Number.isFinite(num) ? num.toFixed(1) : '—';
   };
 
-  const anyBad = ALARM_TIME_ROWS.some(r => ALARM_TIME_COLUMNS.some(c => badValue(values[r.id]?.[c] ?? '')));
+  const rows = useMemo(() => ALARM_TIME_ROWS.map((r, i) => {
+    const addrs = {};
+    const lives = {};
+    wagons.forEach(w => {
+      const addr = getSettingsFieldAddress(settingsFieldAddresses, PAGE_ID, r.id, w.id);
+      addrs[w.id] = addr;
+      lives[w.id] = addr ? liveOf(`STATION_${w.id}_SET_${PAGE_ID}_${r.id}`) : '—';
+    });
+    return {
+      ...r, no: i, addrs,
+      type: getSettingsFieldType(settingsFieldTypes, PAGE_ID, r.id),
+      lives,
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [settingsFieldAddresses, settingsFieldTypes, wagons, grpcTags, grpcConnected]);
 
-  // Saves on blur, never on every keystroke. A bad cell (not a number, or
-  // negative) is left exactly as typed, red border and all, and is simply
-  // not persisted until it's fixed — the rest of the grid still saves fine.
-  // `tidy` (empty/invalid cells dropped) is recomputed fresh from `values`
-  // every time, so this always reflects whatever's currently on screen.
-  const commitCell = (row, col) => {
-    if (badValue(values[row]?.[col] ?? '')) return;
-    saveAlarmTimes(tidy(values));
-    setFlash(true);
-    clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => setFlash(false), 1200);
+  const setAddr = (rowId, wagonId, address) => {
+    onSaveSettingsFieldAddresses?.(setSettingsFieldAddress(settingsFieldAddresses, PAGE_ID, rowId, wagonId, address));
+  };
+  const setType = (rowId, dataType) => {
+    onSaveSettingsFieldTypes?.(setSettingsFieldType(settingsFieldTypes, PAGE_ID, rowId, dataType));
+  };
+
+  // Builds the WHOLE updated addresses object in one local pass before
+  // saving once — same Gotcha #7 shape TemperatureSettingsPage.jsx's own
+  // fillFrom uses (calling the save prop once per wagon in the loop would
+  // silently keep only the last one).
+  const fillFrom = (rowId, prefix, startDigits) => {
+    const width = startDigits.length;
+    const base = parseInt(startDigits, 10);
+    let next = settingsFieldAddresses;
+    wagons.forEach((w, i) => {
+      const address = `${prefix}${String(base + i).padStart(width, '0')}`;
+      next = setSettingsFieldAddress(next, PAGE_ID, rowId, w.id, address);
+    });
+    onSaveSettingsFieldAddresses?.(next);
   };
 
   return (
-    <div style={{ maxWidth: 760, margin: '0 auto' }}>
-      <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12,
-        flexWrap: 'wrap', marginBottom: 12,
-      }}>
-        {anyBad && <span style={{ fontSize: 12, fontWeight: 700, color: T.danger }}>Times must be 0 or more</span>}
-        {!anyBad && flash && <span style={{ fontSize: 12, fontWeight: 700, color: T.ok }}>✔ Saved</span>}
-      </div>
-
-      <div style={{ background: T.panelBg, border: `1px solid ${T.border}`, borderRadius: 10, overflow: 'hidden' }}>
+    <div style={{ maxWidth: 1000, margin: '0 auto', overflowX: 'auto' }}>
+      {wagons.length === 0 ? (
         <div style={{
-          display: 'grid', gridTemplateColumns: COLS, gap: 12, padding: '11px 16px',
-          background: T.cardHdr, borderBottom: `2px solid ${T.accent}`,
-          fontSize: 10.5, fontWeight: 800, letterSpacing: 1, color: T.accent,
+          background: T.panelBg, border: `1px dashed ${T.border}`, borderRadius: 10,
+          padding: '32px 24px', textAlign: 'center', color: T.textDim, fontSize: 13,
         }}>
-          <div>PARAMETER</div>
-          {ALARM_TIME_COLUMNS.map(c => <div key={c} style={{ textAlign: 'right' }}>{c}</div>)}
+          No wagons are configured yet — add them from Wagon Tags configuration first.
         </div>
-
-        {ALARM_TIME_ROWS.map((row, i) => (
-          <div key={row.id} style={{
-            display: 'grid', gridTemplateColumns: COLS, gap: 12, alignItems: 'center',
-            padding: '9px 16px', borderBottom: i < ALARM_TIME_ROWS.length - 1 ? `1px solid ${T.border}55` : 'none',
-            background: i % 2 ? T.cardBg : T.panelBg,
+      ) : (
+        <div style={{ minWidth: 220 + wagons.length * 140, background: T.panelBg, border: `1px solid ${T.border}`, borderRadius: 10, overflow: 'hidden' }}>
+          <div style={{
+            display: 'grid', gridTemplateColumns: `220px repeat(${wagons.length}, 1fr)`, gap: 12, padding: '11px 16px',
+            background: T.cardHdr, borderBottom: `2px solid ${T.accent}`,
+            fontSize: 10.5, fontWeight: 800, letterSpacing: 1, color: T.accent,
           }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: T.textWh }}>{row.label}</div>
-            {ALARM_TIME_COLUMNS.map(col => {
-              const value = values[row.id]?.[col] ?? '';
-              return (
-                <input
-                  key={col} type="number" step="any" min="0" placeholder="—"
-                  aria-label={`${row.label} ${col}`}
-                  value={value} style={cellInput(badValue(value))}
-                  onChange={e => setCell(row.id, col, e.target.value)}
-                  onBlur={() => commitCell(row.id, col)}
-                  onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-                />
-              );
-            })}
+            <div>ALARM TIME</div>
+            {wagons.map(w => <div key={w.id} style={{ textAlign: 'center' }}>{w.label}</div>)}
           </div>
-        ))}
-      </div>
+          <div style={{ maxHeight: 'calc(100vh - 300px)', minHeight: 200, overflowY: 'auto' }}>
+            {rows.map(r => (
+              <Row
+                key={r.id} frozen={isFrozen} no={r.no} label={r.label} type={r.type}
+                onChangeType={v => setType(r.id, v)} onFill={(p, d) => fillFrom(r.id, p, d)}
+                wagons={wagons} addrs={r.addrs} lives={r.lives}
+                onChangeAddr={(wagonId, v) => setAddr(r.id, wagonId, v)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

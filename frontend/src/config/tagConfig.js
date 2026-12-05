@@ -48,6 +48,9 @@ function defaultTag(id) {
     address: '', // PLC address — left blank until the site is surveyed;
                  // a tag with no address just keeps following the mock
                  // simulation (see plc_publisher.py / WagonScada3D.jsx)
+    color:   '', // chemical/liquid color shown in the 3D view — blank
+                 // keeps the existing cycling palette (TANK_PALETTE in
+                 // WagonScada3D.jsx); set here to override just this tank
   };
 }
 
@@ -101,6 +104,19 @@ export function getWagonTags(userCfg) {
     }
   });
   return result;
+}
+
+// ── Dip trays ──────────────────────────────────────────────────────────────────
+// Fully opt-in (on request) — unlike every tag above, NOT one-per-wagon by
+// default. Only a wagon with an entry here actually gets a dip tray
+// rendered in the 3D view at all. Each entry's own `slideTag` is a real
+// live PLC bit (name/address/type) — high/true slides the tray RIGHT (under
+// the gantry), 0/false slides it LEFT; leaving address blank falls back to
+// the existing simulated rule (carrying load + traveling → RIGHT), exactly
+// as before this was ever configurable. Source of truth:
+// userCfg.dipTrays = [{ id, wagonId, slideTag: { name, address, type } }].
+export function getDipTrays(userCfg) {
+  return Array.isArray(userCfg.dipTrays) ? userCfg.dipTrays : [];
 }
 
 // ── Station parameter tags ────────────────────────────────────────────────────

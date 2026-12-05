@@ -1,13 +1,11 @@
-// Dunking panel: one row per station (the same station list as the Temperature
-// page), each with two rotary switches and three status LEDs.
+// Dunking panel: one row per station (the same station list as the
+// Temperature page), each with two rotary switches (local-only, operator
+// controls) and three status LEDs.
 //
-// Tag names are placeholders for the plant's real ones — change them here (and
-// only here) once the PLC tag list is known. Lookup is case-insensitive.
-export const dunkingTags = stationId => ({
-  homeProxy: `Dunking_${stationId}_HomeProxy`,
-  output:    `Dunking_${stationId}_Output`,
-  healthy:   `Dunking_${stationId}_Healthy`,
-});
+// Home Proxy / Output / Healthy used to be hardcoded tag names here — now
+// configurable address+type fields, same technique as
+// TemperatureSettingsPage.jsx, persisted in userCfg.settingsFieldAddresses/
+// settingsFieldTypes under pageId 'dunking' (see DunkingPage.jsx).
 
 // Switch positions, keyed by station id. Defaults are the safe ones — manual
 // mode, manual output off — and only stations that differ from them are stored,

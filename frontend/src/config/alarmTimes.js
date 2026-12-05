@@ -1,11 +1,11 @@
-// Alarm time settings: one value per (row, wagon). Rows and wagon columns are
-// defined here so the page is just a grid over these lists.
-//
-// Stored in localStorage like the app's other page-level settings, as the
-// strings typed (an empty box stays empty rather than becoming 0):
-//   { lift: { W1: "12", W3: "15" }, topDrip: { W2: "4" } }
-//
-// This is the local copy only; pushing these to the PLC is a separate step.
+// Alarm time settings: one row per alarm-time kind, one column per
+// configured wagon (WagonScada3D.jsx's pageContext.wagons — not a hardcoded
+// wagon count). Each cell is a PLC address (+ one data type per row), with a
+// live value read the same way TemperatureSettingsPage.jsx's fields are —
+// see AlarmTimeSettingsPage.jsx. Persisted in userCfg.settingsFieldAddresses/
+// settingsFieldTypes under pageId 'alarm-time', so it survives Master
+// Config export/import and a generated exe (Gotcha #1) — this file no
+// longer touches localStorage at all.
 
 export const ALARM_TIME_ROWS = [
   { id: 'lift',         label: 'Lift' },
@@ -14,19 +14,3 @@ export const ALARM_TIME_ROWS = [
   { id: 'slowBackward', label: 'Slow Backward' },
   { id: 'topDrip',      label: 'Top Drip Time' },
 ];
-
-export const ALARM_TIME_COLUMNS = ['W1', 'W2', 'W3', 'W4'];
-
-const KEY = 'scada_alarm_times_v1';
-
-export function loadAlarmTimes() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(KEY));
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-  } catch {}
-  return {};
-}
-
-export function saveAlarmTimes(times) {
-  localStorage.setItem(KEY, JSON.stringify(times));
-}

@@ -1,5 +1,8 @@
-import { useRef, useState } from 'react';
-import { PROGRAM_FIELDS, loadProgramValues, saveProgramValues } from '../config/programSelection';
+import { PROGRAM_FIELDS, PROGRAM_ENTITY_ID } from '../config/programSelection';
+import {
+  TAG_DATA_TYPES, getSettingsFieldAddress, setSettingsFieldAddress,
+  getSettingsFieldType, setSettingsFieldType,
+} from '../config/tagConfig';
 
 const T = {
   panelBg: '#FFFFFF', cardBg: '#F4F5FA', cardHdr: '#E8EBF4', border: '#C4C8D4',
@@ -7,14 +10,7 @@ const T = {
   textWh: '#1A2035', textDim: '#8090A8',
 };
 
-// A program is identified by its number: empty is fine (nothing chosen yet),
-// otherwise a whole number, 0 or more.
-const badProgram = v => v !== '' && !/^\d+$/.test(v);
-
-// The saved shape: empty and invalid fields are both dropped, so an
-// in-progress bad value in one field never gets persisted just because the
-// other field was blurred.
-const tidy = values => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '' && !badProgram(v)));
+const PAGE_ID = 'program-selection';
 
 // Left panel: the label is here now; the description content comes later, so
 // the body is just a reserved area.
@@ -33,41 +29,32 @@ function ProgramDescription() {
   );
 }
 
-export default function ProgramSelectionPage() {
-  const [values, setValues] = useState(loadProgramValues);
-  const [flash, setFlash] = useState(false);
-  const flashTimer = useRef(null);
-
-  const setField = (id, value) => {
-    setFlash(false);
-    setValues(v => ({ ...v, [id]: value }));
+// grpcTags / grpcConnected / isFrozen / settingsFieldAddresses /
+// onSaveSettingsFieldAddresses / settingsFieldTypes / onSaveSettingsFieldTypes
+// come from the app shell through SettingsPage's pageContext — same props
+// TemperatureSettingsPage.jsx uses. Each field is a single address+type+
+// live-value (not per-station), keyed under PROGRAM_ENTITY_ID since there's
+// only ever one of each on this screen.
+export default function ProgramSelectionPage({
+  grpcTags = {}, grpcConnected = false, isFrozen = false,
+  settingsFieldAddresses = {}, onSaveSettingsFieldAddresses,
+  settingsFieldTypes = {}, onSaveSettingsFieldTypes,
+}) {
+  const liveOf = tagName => {
+    const live = grpcConnected ? grpcTags[tagName] : null;
+    const num = live ? Number(live.value) : NaN;
+    return Number.isFinite(num) ? num.toFixed(1) : '—';
   };
 
-  const anyBad = PROGRAM_FIELDS.some(f => badProgram(values[f.id] ?? ''));
-
-  // Saves on blur, never on every keystroke. A bad field is left exactly as
-  // typed, red border and all, and simply isn't persisted until it's fixed —
-  // the other field still saves fine on its own. `tidy` (empty/invalid
-  // fields dropped) is recomputed fresh from `values` every time, so this
-  // always reflects whatever's currently on screen.
-  const commit = id => {
-    if (badProgram(values[id] ?? '')) return;
-    saveProgramValues(tidy(values));
-    setFlash(true);
-    clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => setFlash(false), 1200);
+  const setAddr = (fieldId, address) => {
+    onSaveSettingsFieldAddresses?.(setSettingsFieldAddress(settingsFieldAddresses, PAGE_ID, fieldId, PROGRAM_ENTITY_ID, address));
+  };
+  const setType = (fieldId, dataType) => {
+    onSaveSettingsFieldTypes?.(setSettingsFieldType(settingsFieldTypes, PAGE_ID, fieldId, dataType));
   };
 
   return (
     <div style={{ maxWidth: 920, margin: '0 auto' }}>
-      <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12,
-        flexWrap: 'wrap', marginBottom: 12,
-      }}>
-        {anyBad && <span style={{ fontSize: 12, fontWeight: 700, color: T.danger }}>Program must be a whole number</span>}
-        {!anyBad && flash && <span style={{ fontSize: 12, fontWeight: 700, color: T.ok }}>✔ Saved</span>}
-      </div>
-
       <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'flex-start' }}>
         <ProgramDescription />
 
@@ -76,27 +63,41 @@ export default function ProgramSelectionPage() {
           background: T.panelBg, border: `1px solid ${T.border}`, borderRadius: 10, overflow: 'hidden',
         }}>
           {PROGRAM_FIELDS.map((f, i) => {
-            const value = values[f.id] ?? '';
+            const addr = getSettingsFieldAddress(settingsFieldAddresses, PAGE_ID, f.id, PROGRAM_ENTITY_ID);
+            const live = addr ? liveOf(`STATION_${PROGRAM_ENTITY_ID}_SET_${PAGE_ID}_${f.id}`) : '—';
+            const dataType = getSettingsFieldType(settingsFieldTypes, PAGE_ID, f.id);
             return (
               <div key={f.id} style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
-                padding: '18px 20px', background: i % 2 ? T.cardBg : T.panelBg,
+                padding: '14px 20px', background: i % 2 ? T.cardBg : T.panelBg,
                 borderBottom: i < PROGRAM_FIELDS.length - 1 ? `1px solid ${T.border}55` : 'none',
               }}>
                 <div style={{ fontSize: 14, fontWeight: 700, color: T.textWh }}>{f.label}</div>
-                <input
-                  type="number" step="1" min="0" placeholder="—"
-                  aria-label={f.label} value={value}
-                  onChange={e => setField(f.id, e.target.value)}
-                  onBlur={() => commit(f.id)}
-                  onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-                  style={{
-                    width: 130, boxSizing: 'border-box', padding: '8px 10px', fontSize: 14, fontWeight: 600,
-                    fontFamily: 'inherit', textAlign: 'right', outline: 'none', borderRadius: 6,
-                    background: '#FFFFFF', color: T.textWh,
-                    border: `1.5px solid ${badProgram(value) ? T.danger : T.border}`,
-                  }}
-                />
+                {isFrozen ? (
+                  <div style={{ fontSize: 16, fontWeight: 700, color: T.ok }}>{live}</div>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div>
+                      <input
+                        value={addr} placeholder="address" onChange={e => setAddr(f.id, e.target.value)}
+                        onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+                        style={{
+                          width: 130, boxSizing: 'border-box', padding: '7px 10px', fontSize: 13, fontWeight: 600,
+                          fontFamily: 'inherit', textAlign: 'center', outline: 'none', borderRadius: 6,
+                          background: '#FFFFFF', color: T.textWh, border: `1.5px solid ${T.border}`,
+                        }}
+                      />
+                      <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 700, color: T.ok, marginTop: 3 }}>{live}</div>
+                    </div>
+                    <select value={dataType} onChange={e => setType(f.id, e.target.value)} style={{
+                      padding: '6px 4px', fontSize: 10, fontWeight: 700, fontFamily: 'inherit',
+                      textAlign: 'center', outline: 'none', borderRadius: 5,
+                      background: '#FFFFFF', color: T.accent, border: `1px solid ${T.border}`,
+                    }}>
+                      {TAG_DATA_TYPES.map(t => <option key={t.id} value={t.id}>{t.id}</option>)}
+                    </select>
+                  </div>
+                )}
               </div>
             );
           })}

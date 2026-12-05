@@ -1,6 +1,25 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { getTankIdsByLine, TAG_DATA_TYPES } from '../config/tagConfig';
 import ExcelTagImportModal from './ExcelTagImportModal';
+
+// Random tank color — on request, kept to the SAME brightness/saturation
+// range the built-in cycling palette already uses (roughly 30-47%
+// lightness, 55-75% saturation), never dark: a near-black tank would hide
+// the load rendered inside it. Plain HSL->hex, no library.
+function randomTankColor() {
+  const h = Math.floor(Math.random() * 360);
+  const s = 55 + Math.random() * 20;
+  const l = 32 + Math.random() * 15;
+  const c = (1 - Math.abs(2 * l / 100 - 1)) * (s / 100);
+  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+  const m = l / 100 - c / 2;
+  const [r1, g1, b1] =
+    h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] :
+    h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  const to255 = v => Math.round((v + m) * 255);
+  const hex = v => v.toString(16).padStart(2, '0');
+  return `#${hex(to255(r1))}${hex(to255(g1))}${hex(to255(b1))}`;
+}
 
 // ── Semi-dark config theme (same as ConfigPanel) ──────────────────────────────
 const T = {
@@ -28,6 +47,16 @@ export default function TankTagsPage({ userCfg, tankTags, onSave, onBack }) {
 
   const setTag = (id, field, val) =>
     setDraft(d => ({ ...d, [id]: { ...d[id], [field]: val } }));
+
+  // Bulk color actions — "apply to all" (the COLOR column header's own
+  // picker) and "randomize all" both operate across EVERY tank on the
+  // page, not just the line group they're clicked from (there's one
+  // <table> per line, but conceptually one COLOR column for the whole
+  // page, per request).
+  const setAllColors = color =>
+    setDraft(d => Object.fromEntries(Object.entries(d).map(([id, tag]) => [id, { ...tag, color }])));
+  const randomizeAllColors = () =>
+    setDraft(d => Object.fromEntries(Object.entries(d).map(([id, tag]) => [id, { ...tag, color: randomTankColor() }])));
 
   // Merge an Excel import's patch into the draft — only the fields that
   // were actually mapped+non-empty for each tank, leaving everything else
@@ -140,13 +169,37 @@ export default function TankTagsPage({ userCfg, tankTags, onSave, onBack }) {
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ background: T.cardHdr }}>
-                    {['TANK #', 'TAG NAME', 'LABEL', 'PLC ADDRESS', 'TYPE'].map((h, i) => (
+                    {['TANK #', 'COLOR', 'TAG NAME', 'LABEL', 'PLC ADDRESS', 'TYPE'].map((h, i) => (
                       <th key={h} style={{
                         padding: '8px 12px', textAlign: 'left',
                         fontSize: 9, fontWeight: 700, color: T.textDim, letterSpacing: 1.5,
                         borderBottom: `1px solid ${T.border}`,
-                        width: i === 0 ? 80 : i === 4 ? 180 : 'auto',
-                      }}>{h}</th>
+                        width: i === 0 ? 80 : i === 1 ? 90 : i === 5 ? 180 : 'auto',
+                      }}>
+                        {h === 'COLOR' ? (
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            COLOR
+                            <input
+                              type="color" defaultValue="#1565C0"
+                              onChange={e => setAllColors(e.target.value)}
+                              title="Apply one color to every tank"
+                              style={{
+                                width: 18, height: 18, padding: 0, border: `1px solid ${T.border}`,
+                                borderRadius: 4, cursor: 'pointer', background: 'none',
+                              }}
+                            />
+                            <button
+                              onClick={randomizeAllColors}
+                              title="Randomize every tank's color"
+                              style={{
+                                width: 18, height: 18, borderRadius: 4, border: `1px solid ${T.border}`,
+                                background: T.panelBg, color: T.accent, fontSize: 10, cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
+                              }}
+                            >🎲</button>
+                          </span>
+                        ) : h}
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -164,6 +217,43 @@ export default function TankTagsPage({ userCfg, tankTags, onSave, onBack }) {
                             fontWeight: 800, fontSize: 13, color: col,
                             background: `${col}18`, padding: '2px 8px', borderRadius: 4,
                           }}>#{id}</span>
+                        </td>
+
+                        {/* Color — blank = keeps the default cycling
+                            palette (TANK_PALETTE, WagonScada3D.jsx);
+                            clicking the swatch opens the native color
+                            picker, × reverts to that default. */}
+                        <td style={{ padding: '6px 12px', borderBottom: `1px solid ${T.border}44` }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              type="color"
+                              value={tag.color || '#C4C8D4'}
+                              onChange={e => setTag(id, 'color', e.target.value)}
+                              title={tag.color ? 'Tank color' : 'Not set — using the default cycling color (click to override)'}
+                              style={{
+                                width: 26, height: 26, padding: 0,
+                                // Dashed, half-opacity border when unset — a plain
+                                // solid gray swatch looked like "color IS gray",
+                                // not "nothing's configured yet".
+                                border: `1.5px ${tag.color ? 'solid' : 'dashed'} ${tag.color ? T.border : T.textDim}`,
+                                opacity: tag.color ? 1 : 0.5,
+                                borderRadius: 4, cursor: 'pointer', background: 'none',
+                              }}
+                            />
+                            {tag.color ? (
+                              <button
+                                onClick={() => setTag(id, 'color', '')}
+                                title="Clear — use the default cycling color"
+                                style={{
+                                  width: 18, height: 18, borderRadius: '50%', border: `1px solid ${T.border}`,
+                                  background: T.panelBg, color: T.textDim, fontSize: 10, cursor: 'pointer',
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
+                                }}
+                              >×</button>
+                            ) : (
+                              <span style={{ fontSize: 9.5, color: T.textDim, fontStyle: 'italic' }}>auto</span>
+                            )}
+                          </div>
                         </td>
 
                         {/* Tag name */}

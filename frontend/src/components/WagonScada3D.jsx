@@ -9,6 +9,7 @@ import WagonScadaScreen from './WagonScadaScreen';
 import ConfigPanel from './ConfigPanel';
 import TankTagsPage from './TankTagsPage';
 import WagonTagsPage from './WagonTagsPage';
+import DipTrayConfigPage from './DipTrayConfigPage';
 import TagMonitorPage from './TagMonitorPage';
 import NextLoadEntryPage from './NextLoadEntryPage';
 import NextLoadConfigPage from './NextLoadConfigPage';
@@ -33,7 +34,7 @@ import {
   loadPageSelectionFromServer, pruneToCatalog, isPageEnabled,
 } from '../config/pageSelection';
 import { isRunningInsideExe } from '../config/runtimeInfo';
-import { getTankTags, getWagonTags, getStationParams, getStationLoadNumbers, getStationExtraCols, getStationExtraValues, getStationColumnOrder, getWagonPartNumberTags, getStationParamKinds, paramKindColId } from '../config/tagConfig';
+import { getTankTags, getWagonTags, getStationParams, getStationLoadNumbers, getStationExtraCols, getStationExtraValues, getStationColumnOrder, getWagonPartNumberTags, getStationParamKinds, paramKindColId, getDipTrays, getWagonsByLine } from '../config/tagConfig';
 import barralImg from '../../barral.png';
 import {
   loadUserConfig, saveUserConfig, buildSimConfig,
@@ -153,6 +154,40 @@ const BARREL_L = 0.62;
 const BASKET_R = 0.20;  // basket cylinder radius
 const BASKET_H = 0.18;  // basket cylinder height (short drum)
 
+// Wagon3D renders its carried barrel/basket/rack at this scale (its own
+// RotatingGroup's `scale` prop below) — separate from tanks' own 1.4×. The
+// claw fingers (basket) must be spaced off the SCALED size, not the raw
+// BASKET_R above, or they sit inside the visually-bigger load instead of
+// around it; WAGON_LOAD_CLEARANCE adds a bit more on top of that so they
+// read as "slightly wider than the basket", not flush against it.
+const WAGON_LOAD_SCALE = 1.5;
+const WAGON_LOAD_CLEARANCE = 0.05;
+// Spreader arm box thickness (its boxGeometry's own X/Z dims below) — used
+// both there and in armZ's own span formula, so the two can never drift
+// out of sync again.
+const ARM_THICKNESS = 0.020;
+
+// Dip Tray — per the user's own reference diagrams (dip_tray_before_left_
+// frame.png / dip_tray_after_right_frame.png): an open-top tray that parks
+// on a standby frame to the LEFT of the wagon's own frame ("gantry") at
+// floor level, and on a Dip command slides RIGHT along a rail until
+// centered under it, then returns LEFT once the dip is done. Linear
+// motion, ~3s each way. Width used to be 1.4x the rail gap (armZ * 2) —
+// reported as wider than the rails themselves, overhanging them on both
+// sides. 1.0 instead: the tray's outer wall now lands exactly at Z =
+// armZ, the same Z the rails/runner blocks sit at — flush, no overhang,
+// no gap between wall and runner.
+const TRAY_WIDTH_MUL = 1.0;
+// LEFT/standby position — anchored to the real tank footprint (D.tankW,
+// the same constant Tank3D/TankGroup3D use), not an arbitrary wagon-body
+// offset: the wagon sits centered over its own target tank while dipping
+// (same X), so the tank's own left edge is at -D.tankW/2. Everything that
+// reaches down to the floor (the rail support posts below) must stay left
+// of that edge, with real clearance, or it visually sits on the tank.
+const TRAY_TANK_CLEARANCE = 0.15;
+const TRAY_STANDBY_X = -(D.tankW / 2 + TRAY_TANK_CLEARANCE);
+const TRAY_SLIDE_SECONDS = 3;
+
 // Arms attach just below body bottom
 const ARM_TOP_Y = D.bodyY - D.bodyH / 2 - 0.04;          // ≈ 3.13
 // Barrel rests at mid-leg height during transit (visual "middle of wagon")
@@ -193,6 +228,24 @@ const TANK_PALETTE = [
   { fill: '#558B2F', emissive: '#33540F' }, // green
   { fill: '#AFB42B', emissive: '#6B6E14' }, // olive / lime
 ];
+
+// Per-tank chemical color override (Mimic Station Config's own COLOR
+// column, on request) — blank keeps today's exact TANK_PALETTE cycling,
+// so every tank that's never been touched looks identical to before this
+// was configurable. A custom color only needs its own `emissive` glow
+// derived, not hand-picked — darken() mirrors the same roughly-45%-of-fill
+// relationship TANK_PALETTE's own pairs already use.
+function darkenHex(hex, factor = 0.45) {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const clamp = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${clamp(r * factor)}${clamp(g * factor)}${clamp(b * factor)}`;
+}
+function getTankColor(tankTags, id, idx) {
+  const custom = tankTags[String(id)]?.color;
+  if (custom) return { fill: custom, emissive: darkenHex(custom) };
+  return TANK_PALETTE[idx % TANK_PALETTE.length];
+}
 
 // ── Barrel (reusable) ─────────────────────────────────────────────────────────
 // shade=false → photo texture (on wagon arm)
@@ -487,7 +540,7 @@ function RotatingGroup({ speed = 0.8, axis = 'y', children, ...props }) {
 // memo: skips re-render unless hasLoad / isActive / fillLevel changes
 const Tank3D = memo(function Tank3D({ st, z, loadType = 'barrel', idx = 0, tankW = D.tankW, tankTags = {}, stationParamValues = {}, onHover }) {
   const x    = mapX(st.x);
-  const chem = TANK_PALETTE[idx % TANK_PALETTE.length];
+  const chem = getTankColor(tankTags, st.id, idx);
   const { chemH, chemY, loadItemY } = tankFillGeometry(st, loadType);
 
   const hw = tankW / 2, hh = D.tankH / 2, hd = D.tankD / 2;
@@ -664,7 +717,7 @@ function TankGroup3D({ stations, z, loadType = 'barrel', tankW = D.tankW, tankTa
       {stations.map((st, i) => {
         const localX = xs[i] - cx;
         const { chemH, chemY, loadItemY } = tankFillGeometry(st, loadType);
-        const chem = TANK_PALETTE[i % TANK_PALETTE.length];
+        const chem = getTankColor(tankTags, st.id, i);
         const tooltipName = tankTags[st.id]?.label || st.label;
         const tooltipLines = [tooltipName, ...(stationParamValues[st.id] || []).map(p => `${p.label}: ${p.value}${p.unit ? ' ' + p.unit : ''}`)];
         const worldX = cx + localX;
@@ -840,7 +893,7 @@ function ArmArrows3D({ direction }) {
 }
 
 // ── Wagon — two Z-side arms, load at mid-wagon during transit ────────────────
-function Wagon3D({ wagon, z, loadType = 'barrel' }) {
+function Wagon3D({ wagon, z, loadType = 'barrel', simTrayDemoOut = false, dipTray }) {
   const x     = mapX(wagon.x);
   const hasLd = wagon.loadPercent > 0;   // barrel visible for full dip/lift cycle
   const isArm = wagon.armExtension > 0.02;
@@ -856,16 +909,181 @@ function Wagon3D({ wagon, z, loadType = 'barrel' }) {
   const armBotY    = ARM_TOP_Y - armLen;
   const armMidY    = ARM_TOP_Y - armLen / 2;
   const showArm    = armLen > 0.01;
-  const armZ       = BARREL_L / 2;
+  // armZ is the arms' own center-to-center half-spacing. On request, this
+  // full span (armZ * 2) should equal the load's own rendered (scaled)
+  // width PLUS the arm's own thickness (ARM_THICKNESS, same 0.020 used by
+  // the arm boxGeometry below) — so the arms' INNER faces end up exactly
+  // at the scaled load's own edges, not cutting into it. The yellow legs
+  // below still match this same armZ value.
+  const armZ       = (BARREL_L * WAGON_LOAD_SCALE + ARM_THICKNESS) / 2;
+
+  // Dip tray — real client-deployment rule, driven by the wagon's own
+  // LIVE tag-driven signals (loadPercent from the up-lift/down-lift tags,
+  // status from the location tag), not the demo-only arm states:
+  //   - RIGHT (under the gantry) only while the wagon is CARRYING a load
+  //     AND actively traveling — i.e. after it has lifted the load (and
+  //     only after), during transport to the destination.
+  //   - LEFT in every other case: empty (no load) regardless of whether
+  //     it's traveling or stopped, AND the moment a loaded wagon stops —
+  //     which covers "wagon reached destination and stop, before unload
+  //     starts" exactly, since that stop is what flips isTraveling false
+  //     while loadPercent is still > 0.
+  // A non-'idle'/dipping status means the wagon is actively traveling
+  // (isTraveling) — also used below to stop the carried load's
+  // continuous spin while moving (it should only rotate while stationary
+  // — dipping in a tank or sitting at its destination — never in transit).
+  const isTraveling    = wagon.status.startsWith('moving_') || wagon.status === 'returning';
+  // simTrayDemoOut (dev-only "▶ SIMULATION" button's own oscillation, see
+  // WagonScadaApp) ORs in so the tray can be demoed without a live PLC,
+  // never replacing the real hasLd/isTraveling-driven rule above.
+  //
+  // dipTray (from Dip Tray Config, WagonScadaApp's dipTrayByWagon) is
+  // `undefined` for a wagon with no dip tray configured at all — that
+  // wagon renders NO tray geometry whatsoever (see the JSX gate below).
+  // When present, `dipTray.liveValue` is a real true/false whenever its
+  // own slide tag has a configured address and a live reading has
+  // arrived (true → RIGHT, false → LEFT), or `null` to fall back to the
+  // simulated rule exactly as it worked before this was configurable.
+  const trayShouldBeRight = dipTray
+    ? (dipTray.liveValue !== null ? dipTray.liveValue : (hasLd && isTraveling) || simTrayDemoOut)
+    : false;
+  const trayGroupRef    = useRef(null);
+  const trayProgressRef = useRef(trayShouldBeRight ? 1 : 0); // 0 = LEFT (standby), 1 = RIGHT (under gantry)
+  // Exposed per request ("Expose trayPosition ... so the PLC can drive
+  // it") — a plain state value, cheap to read from this component (or
+  // thread further up later, once a real tag is wired to it); updates on
+  // every frame but only actually re-renders on the rare frame a
+  // transition completes, since setState bails out when given back the
+  // same value.
+  const [trayPosition, setTrayPosition] = useState(trayShouldBeRight ? 'RIGHT' : 'LEFT');
+  useFrame((_, dt) => {
+    if (!dipTray) return; // nothing configured for this wagon — nothing to animate
+    const target = trayShouldBeRight ? 1 : 0;
+    const step = dt / TRAY_SLIDE_SECONDS;
+    const cur = trayProgressRef.current;
+    const next = cur < target ? Math.min(target, cur + step) : Math.max(target, cur - step);
+    trayProgressRef.current = next;
+    if (trayGroupRef.current) {
+      trayGroupRef.current.position.x = TRAY_STANDBY_X * (1 - next);
+    }
+    const nextState = next !== target ? 'MOVING' : (target === 1 ? 'RIGHT' : 'LEFT');
+    setTrayPosition(prev => (prev === nextState ? prev : nextState));
+  });
 
   return (
     <group position={[x, 0, z]}>
-      {/* 4 suspension legs */}
+      {/* 4 suspension legs — on request, Z-spacing now matches the gray
+          spreader arms' own armZ exactly, instead of its own separate
+          D.bodyD * 0.34 offset. */}
       {[[-1,-1],[-1,1],[1,-1],[1,1]].map(([sx,sz], i) => (
-        <mesh key={i} position={[sx * D.bodyW * 0.39, legCY, sz * D.bodyD * 0.34]}>
+        <mesh key={i} position={[sx * D.bodyW * 0.39, legCY, sz * armZ]}>
           <boxGeometry args={[D.legS, D.legH, D.legS]} />{YELLOW}
         </mesh>
       ))}
+
+      {/* Dip Tray — two parallel L-shaped yellow rail frames (front/back),
+          each welded only to the main gantry legs, never to the tank or
+          the wagon body: a horizontal rail runs from the legs out to a
+          standby post that's planted straight down to the floor, clear of
+          the tank sitting below (TRAY_STANDBY_X's own clearance past
+          D.tankW/2). The tray itself rides runner blocks along these two
+          rails between LEFT (standby, parked here) and RIGHT (centered at
+          x=0, under the legs, for a Dip command) — its own center stays
+          open the whole time so a load can drop straight through. Only
+          rendered at all when a dip tray is actually configured for this
+          wagon (Dip Tray Config) — on request, fully opt-in per wagon. */}
+      {dipTray && (() => {
+        const trayWidZ  = armZ * 2 * TRAY_WIDTH_MUL;  // 1.4x the wagon's own frame width
+        const trayLenX  = trayWidZ * 0.55;
+        const trayH     = 0.12;
+        const wallT     = 0.018;
+        // Rails sit at the SAME Z as the main yellow legs (±armZ), not at
+        // the tray's own (wider) outer edges — on request, so the center
+        // (Z=0, directly under the tray) stays completely open for the
+        // load to pass straight down through, and so each rail's own
+        // horizontal run can genuinely overlap the legs it's welded to.
+        const railZ      = armZ;
+        const railTopY   = legCY - D.legH / 2 - 0.02; // a few cm into the legs' own bottom = visible overlap, not a gap
+        const railH      = 0.08;
+        const runnerH    = 0.03;
+        const trayGroupY = railTopY + runnerH; // tray rides on runner blocks, which ride on the rails
+        // Horizontal run: the LEFT end must reach past the tray's OWN
+        // half-length — the tray's center sits at TRAY_STANDBY_X when
+        // parked, so the rail needs to extend trayLenX/2 further left
+        // than that or the tray's own left half hangs off the end of the
+        // rail with nothing under it (reported: "bottom yellow bar is
+        // short horizontally" at the left end). The RIGHT end runs past
+        // the near-side leg (D.bodyW * 0.39) so it genuinely overlaps/
+        // welds to the main gantry legs, never the tank or wagon body.
+        const railStartX = TRAY_STANDBY_X - trayLenX / 2 - 0.03;
+        const railEndX   = D.bodyW * 0.39 + D.legS * 0.5;
+        const railLen    = railEndX - railStartX;
+        const railCenterX = (railStartX + railEndX) / 2;
+        return (
+          <>
+            {/* Two parallel horizontal rails (front/back, at ±railZ) —
+                on request, NOT grounded: no vertical post down to the
+                floor, just the rail itself, welded only to the main
+                gantry legs it runs into on its right end. Static (doesn't
+                slide); the tray's runner blocks (below) ride along the
+                rails' top surface. Nothing here touches the tank, the
+                wagon body, or the floor. */}
+            {[-1, 1].map(sz => (
+              <mesh key={sz} position={[railCenterX, railTopY - railH / 2, sz * railZ]}>
+                <boxGeometry args={[railLen, railH, D.legS]} />{YELLOW}
+              </mesh>
+            ))}
+            {/* Left/right crossbars — on request, close the two rails
+                into one rectangular frame instead of leaving them as
+                separate parallel bars. */}
+            {[railStartX, railEndX].map(cx => (
+              <mesh key={cx} position={[cx, railTopY - railH / 2, 0]}>
+                <boxGeometry args={[D.legS, railH, railZ * 2 + D.legS]} />{YELLOW}
+              </mesh>
+            ))}
+
+            {/* Sliding tray assembly — open-top box + a visible liquid
+                surface, resting on runner blocks at its two (Z) ends only
+                — nothing under the center, so a load can drop straight
+                through. Exposed trayPosition ('LEFT'/'MOVING'/'RIGHT',
+                see above) — config-only PLC tag so far (Wagon Tags page's
+                own Tray Out address); the slide itself is still driven by
+                the existing simulation signal, not a live tag read. */}
+            <group ref={trayGroupRef} position={[0, trayGroupY, 0]}>
+              {/* Runner blocks — the only support contact, at the two
+                  rail positions (±railZ), never at Z=0 */}
+              {[-1, 1].map(sz => (
+                <mesh key={sz} position={[0, -runnerH / 2, sz * railZ]}>
+                  <boxGeometry args={[trayLenX * 0.3, runnerH, D.legS]} />{STEEL}
+                </mesh>
+              ))}
+              {/* Bottom */}
+              <mesh position={[0, wallT / 2, 0]}>
+                <boxGeometry args={[trayLenX, wallT, trayWidZ]} />{STEEL}
+              </mesh>
+              {/* Long walls (±Z) */}
+              {[-1, 1].map(sz => (
+                <mesh key={sz} position={[0, trayH / 2, sz * (trayWidZ / 2 - wallT / 2)]}>
+                  <boxGeometry args={[trayLenX, trayH, wallT]} />{STEEL}
+                </mesh>
+              ))}
+              {/* End walls (±X) */}
+              {[-1, 1].map(sx => (
+                <mesh key={sx} position={[sx * (trayLenX / 2 - wallT / 2), trayH / 2, 0]}>
+                  <boxGeometry args={[wallT, trayH, trayWidZ]} />{STEEL}
+                </mesh>
+              ))}
+              {/* Liquid surface — sits below the rim so it reads as a
+                  filled tray, not a solid block */}
+              <mesh position={[0, trayH * 0.55, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[trayLenX - wallT * 2.2, trayWidZ - wallT * 2.2]} />
+                <meshStandardMaterial color="#1E88E5" roughness={0.15} metalness={0.1}
+                  transparent opacity={0.88} side={2} />
+              </mesh>
+            </group>
+          </>
+        );
+      })()}
       {/* Rail clamp */}
       <mesh position={[0, D.railY, 0]}>
         <boxGeometry args={[D.bodyW * 0.84, D.railH + 0.07, D.railW + 0.10]} />{YELLOW}
@@ -913,7 +1131,7 @@ function Wagon3D({ wagon, z, loadType = 'barrel' }) {
           // Fingers attach at a collar just below the arm; basket hangs inside
           const collarY    = armBotY + 0.08;
           const basketCY   = collarY - BASKET_H / 2 - 0.02; // basket centre
-          const GRIP_R     = BASKET_R + 0.04;                // finger reach radius
+          const GRIP_R     = BASKET_R * WAGON_LOAD_SCALE + WAGON_LOAD_CLEARANCE; // finger reach radius, outside the scaled basket
           const PRONG_LEN  = BASKET_H * 0.60;                // finger height
           const prongMidY  = collarY - PRONG_LEN / 2;
           // Three.js Ry(θ): local +X → world [cos θ, 0, −sin θ]
@@ -955,7 +1173,8 @@ function Wagon3D({ wagon, z, loadType = 'barrel' }) {
                   load reads clearly against the wagon, without touching the
                   shared Load3D/Basket3D geometry used elsewhere (tanks), and
                   continuously rotating. */}
-              <RotatingGroup position={[0, basketCY, 0]} scale={[1.5, 1.5, 1.5]}>
+              <RotatingGroup position={[0, basketCY, 0]} scale={[WAGON_LOAD_SCALE, WAGON_LOAD_SCALE, WAGON_LOAD_SCALE]}
+                speed={isTraveling ? 0 : 0.8}>
                 <Load3D type="basket" shade={false} />
               </RotatingGroup>
             </>
@@ -966,23 +1185,23 @@ function Wagon3D({ wagon, z, loadType = 'barrel' }) {
         <>
           {/* Spreader beam at arm tops */}
           <mesh position={[0, ARM_TOP_Y, 0]}>
-            <boxGeometry args={[0.034, 0.034, BARREL_L + 0.10]} />{STEEL}
+            <boxGeometry args={[0.034, 0.034, armZ * 2 + 0.10]} />{STEEL}
           </mesh>
           {/* Left arm */}
           <mesh position={[0, armMidY,  armZ]}>
-            <boxGeometry args={[0.020, armLen, 0.020]} />{STEEL}
+            <boxGeometry args={[ARM_THICKNESS, armLen, ARM_THICKNESS]} />{STEEL}
           </mesh>
           {/* Right arm */}
           <mesh position={[0, armMidY, -armZ]}>
-            <boxGeometry args={[0.020, armLen, 0.020]} />{STEEL}
+            <boxGeometry args={[ARM_THICKNESS, armLen, ARM_THICKNESS]} />{STEEL}
           </mesh>
           {/* Load (barrel / rack) — scaled up so a carried load reads
               clearly against the wagon, without touching the shared
               Load3D/Barrel3D geometry used elsewhere (tanks), and
               continuously rotating (a rack's outer frame stays put —
               speed=0 — only its one hanger clip spins, see Rack3D). */}
-          <RotatingGroup position={[0, armBotY, 0]} scale={[1.5, 1.5, 1.5]}
-            axis={loadType === 'barrel' ? 'z' : 'y'} speed={loadType === 'rack' ? 0 : 0.8}>
+          <RotatingGroup position={[0, armBotY, 0]} scale={[WAGON_LOAD_SCALE, WAGON_LOAD_SCALE, WAGON_LOAD_SCALE]}
+            axis={loadType === 'barrel' ? 'z' : 'y'} speed={loadType === 'rack' || isTraveling ? 0 : 0.8}>
             <Load3D type={loadType} shade={false} />
           </RotatingGroup>
         </>
@@ -1139,7 +1358,7 @@ function CrossTrolley3D({ x1, z1, x2, z2 }) {
 }
 
 // ── Scene ─────────────────────────────────────────────────────────────────────
-function Scene3D({ wagons, stations, tracks, wagonTypeMap, tankPartitions = [], crossTrolleys = [], tankTags = {}, stationParamValues = {}, controlsRef, extKeysRef }) {
+function Scene3D({ wagons, stations, tracks, wagonTypeMap, tankPartitions = [], crossTrolleys = [], tankTags = {}, stationParamValues = {}, controlsRef, extKeysRef, simTrayDemoOut, dipTrayByWagon = {} }) {
   // Which tank (if any) the pointer is currently over — drives the single
   // shared tooltip below. One piece of state for the whole scene rather
   // than per-tank, so hovering never costs more than one Html mount at a
@@ -1242,7 +1461,8 @@ function Scene3D({ wagons, stations, tracks, wagonTypeMap, tankPartitions = [], 
             ))}
             {wList.map(w  => (
               <Wagon3D key={w.id} wagon={w} z={z}
-                loadType={wagonTypeMap[w.id] || 'barrel'} />
+                loadType={wagonTypeMap[w.id] || 'barrel'} simTrayDemoOut={simTrayDemoOut}
+                dipTray={dipTrayByWagon[w.id]} />
             ))}
           </group>
         );
@@ -1301,7 +1521,7 @@ function Scene3D({ wagons, stations, tracks, wagonTypeMap, tankPartitions = [], 
 }
 
 // ── 3D pane ───────────────────────────────────────────────────────────────────
-function ThreeDPane({ wagons, stations, tracks, wagonTypeMap, tankPartitions, crossTrolleys, tankTags, stationParamValues, controlsRef, extKeysRef, camX }) {
+function ThreeDPane({ wagons, stations, tracks, wagonTypeMap, tankPartitions, crossTrolleys, tankTags, stationParamValues, controlsRef, extKeysRef, camX, simTrayDemoOut, dipTrayByWagon }) {
   return (
     <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
       <Canvas
@@ -1313,7 +1533,8 @@ function ThreeDPane({ wagons, stations, tracks, wagonTypeMap, tankPartitions, cr
         <Scene3D wagons={wagons} stations={stations} tracks={tracks}
           wagonTypeMap={wagonTypeMap} tankPartitions={tankPartitions} crossTrolleys={crossTrolleys}
           tankTags={tankTags} stationParamValues={stationParamValues}
-          controlsRef={controlsRef} extKeysRef={extKeysRef} />
+          controlsRef={controlsRef} extKeysRef={extKeysRef} simTrayDemoOut={simTrayDemoOut}
+          dipTrayByWagon={dipTrayByWagon} />
       </Canvas>
 
       {/* Controls overlay — bottom lifted to clear the mode-legend bar
@@ -1432,7 +1653,6 @@ const NAV = [
   { type: 'sep', label: 'CONFIGS' },
   { id: 'station-info',  icon: '⊡', label: 'StationWise Info' },
   { id: 'next-load-entry', icon: '⏭', label: 'Next Load Entry' },
-  { id: 'next-load-config', icon: '⚙', label: 'Next Load Config' },
   { id: 'tags',          icon: '◉', label: 'Tag Monitor'   },
   { id: 'part-master-config', icon: '⚒', label: 'Part Master Config' },
   { id: 'trend',              icon: '📈', label: 'Trend' },
@@ -1449,11 +1669,13 @@ const NAV = [
   // Config specifically (the nearest depth-1 item above it).
   { type: 'sep', label: 'MIMIC SCREEN CONFIGURATION' },
   { id: 'general-config', icon: '⚑', label: 'General Config',             depth: 1 },
+  { id: 'next-load-config', icon: '⚙', label: 'Next Load Config',         depth: 2 },
   { id: 'config',         icon: '⚙', label: 'Mimic Config',                depth: 1 },
   { id: 'tags-config',    icon: '⊞', label: 'Mimic Station Config',         depth: 2 },
   { id: 'tank-partitions',icon: '▥', label: 'Tank Partitions',             depth: 2 },
   { id: 'cross-trolley',  icon: '⇄', label: 'Cross Trolley',               depth: 2 },
   { id: 'wagon-tags',     icon: '⊟', label: 'Wagon Location Tags',         depth: 2 },
+  { id: 'dip-tray-config',icon: '🧴', label: 'Dip Tray Config',            depth: 2 },
   { id: 'station-names',  icon: '✎', label: 'Station Info',               depth: 2 },
   { type: 'sep', label: 'STATION COLUMNS' },
   { id: 'station-cols',   icon: '≡', label: 'StationWise Info Config' },
@@ -1756,6 +1978,21 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
   // !isFrozen (see filterNav's devOnly convention), so this never appears
   // in a generated exe.
   const [simTestOn, setSimTestOn] = useState(false);
+  // Dip tray demo — while the Simulation button is on, oscillates so the
+  // tray's slide-in/slide-out is visible without a real dip cycle
+  // (setWagonLoadFlag, which this button already calls, never actually
+  // animates armExtension — see Wagon3D's dipCommand). Interval must stay
+  // longer than the tray's own TRAY_SLIDE_SECONDS (3s) plus a real dwell
+  // at each end — reported: at the old 2.5s interval the tray never
+  // finished a slide before reversing, reading as "continuously moving"
+  // with no pause at all. Pure UI test aid, same !isFrozen/dev-only scope
+  // as simTestOn itself.
+  const [simTrayDemoOut, setSimTrayDemoOut] = useState(false);
+  useEffect(() => {
+    if (!simTestOn) { setSimTrayDemoOut(false); return; }
+    const id = setInterval(() => setSimTrayDemoOut(out => !out), 6000);
+    return () => clearInterval(id);
+  }, [simTestOn]);
   const [plcMode, setPlcMode] = useState(true); // AUTO/MANUAL — manual toggle for now, no real mode source yet
   const sceneFullscreenRef = useRef(null);
 
@@ -1987,6 +2224,15 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
     setView('config');
   };
 
+  const handleSaveDipTrays = newDipTrays => {
+    const newCfg = { ...userCfgRef.current, dipTrays: newDipTrays };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+    setView('config');
+  };
+
   // Called alongside handleSaveStationNames (same Save button on the
   // Station Info page) — doesn't navigate on its own, that save does.
   const handleSaveStationParams = newStationParams => {
@@ -2021,6 +2267,28 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
 
   const { wagons, stations, setWagonTarget, snapWagonToTank, setWagonLoadFlag, setWagonMode, setStationHasLoad } = useWagonSimulation(simCfg);
   const { tags: grpcTags, connected: grpcConnected } = useTagSocket();
+
+  // Dip Tray Config's own opt-in list — only a wagon with an entry here
+  // gets a tray rendered at all (see Wagon3D below). Resolved once per
+  // render into { [wagonId]: { liveValue } }: liveValue is a real
+  // true/false when the tray's own slide tag has BOTH a name and an
+  // address and a live reading has arrived, or `null` to signal "fall
+  // back to the normal carrying+traveling rule" (no address configured,
+  // or nothing read yet) — exactly the same "blank = use the fallback"
+  // convention every other optional tag in this app already follows.
+  const dipTrayByWagon = useMemo(() => {
+    const map = {};
+    getDipTrays(userCfg).forEach(dt => {
+      const tag = dt.slideTag || {};
+      let liveValue = null;
+      if (tag.name && tag.address) {
+        const raw = grpcTags[tag.name];
+        if (raw !== undefined && raw !== null) liveValue = !!Number(raw);
+      }
+      map[dt.wagonId] = { liveValue };
+    });
+    return map;
+  }, [userCfg, grpcTags]);
 
   // TEST-ONLY — forces the first station + first wagon of EVERY line/track
   // (not just the very first one overall, which would only ever touch Line
@@ -2366,7 +2634,8 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
                 tracks={simCfg.tracks} wagonTypeMap={wagonTypeMap}
                 tankPartitions={tankPartitions} crossTrolleys={crossTrolleys}
                 tankTags={tankTags} stationParamValues={stationParamValues}
-                controlsRef={controlsRef} extKeysRef={extKeysRef} camX={camX} />
+                controlsRef={controlsRef} extKeysRef={extKeysRef} camX={camX}
+                simTrayDemoOut={simTrayDemoOut} dipTrayByWagon={dipTrayByWagon} />
               {/* Fullscreen toggle */}
               <button
                 onClick={toggleSceneFullscreen}
@@ -2436,6 +2705,13 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
               userCfg={userCfg}
               wagonTags={wagonTags}
               onSave={handleSaveWagonTags}
+              onBack={() => setView('config')}
+            />
+          )}
+          {view === 'dip-tray-config' && (
+            <DipTrayConfigPage
+              userCfg={userCfg}
+              onSave={handleSaveDipTrays}
               onBack={() => setView('config')}
             />
           )}
@@ -2548,6 +2824,10 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
                 // not the simulation's own state — settings pages stay off mock data.
                 stations: simCfg.tracks.flatMap(t => t.stations),
                 stationNames: buildNamesArray(stationNames, simCfg.tracks.reduce((n, t) => n + t.stations.length, 0)),
+                // Configured wagons, flattened across every line — Alarm
+                // Time's per-wagon columns use this instead of a hardcoded
+                // wagon count/list.
+                wagons: getWagonsByLine(userCfg).flatMap(({ wagons }) => wagons.map(w => ({ id: w.id, label: `W${w.id}` }))),
                 grpcTags,
                 grpcConnected,
                 // A deployed exe's operator only needs the live reading, not

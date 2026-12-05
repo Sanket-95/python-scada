@@ -1,8 +1,10 @@
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import RotarySwitch from './RotarySwitch';
+import { loadDripBypass, saveDripBypass } from '../config/dripTrays';
 import {
-  DRIP_TRAY_STATIONS, loadDripBypass, saveDripBypass, loadDripTimes, saveDripTimes,
-} from '../config/dripTrays';
+  TAG_DATA_TYPES, getSettingsFieldAddress, setSettingsFieldAddress,
+  getSettingsFieldType, setSettingsFieldType,
+} from '../config/tagConfig';
 
 const T = {
   panelBg: '#FFFFFF', cardBg: '#F4F5FA', cardHdr: '#E8EBF4', border: '#C4C8D4',
@@ -10,22 +12,60 @@ const T = {
   textWh: '#1A2035', textDim: '#8090A8',
 };
 
+const PAGE_ID = 'drip-tray-bypass';
+const FIELD_ID = 'topDripTime';
 const COLS = '1fr 130px 170px';
-const STATIONS = Array.from({ length: DRIP_TRAY_STATIONS }, (_, i) => i + 1);
 
-// '' = no value; otherwise a number, and a time can't be negative.
-const badTime = v => v !== '' && !(Number.isFinite(Number(v)) && Number(v) >= 0);
+const addrInput = () => ({
+  width: '100%', boxSizing: 'border-box', padding: '7px 10px', fontSize: 13, fontWeight: 600,
+  fontFamily: 'inherit', textAlign: 'center', outline: 'none', borderRadius: 6,
+  background: '#FFFFFF', color: T.textWh, border: `1.5px solid ${T.border}`,
+});
+const liveValueStyle = { textAlign: 'center', fontSize: 11, fontWeight: 700, color: T.ok, marginTop: 3 };
+const frozenValueStyle = { textAlign: 'center', fontSize: 14, fontWeight: 700, color: T.ok };
 
-// The saved shape: empty and invalid cells are both dropped, so an
-// in-progress bad value in one cell never gets persisted just because a
-// sibling cell was blurred.
-const tidy = times => Object.fromEntries(Object.entries(times).filter(([, v]) => v !== '' && !badTime(v)));
+function StartAddrBox({ onFill }) {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState('');
+  const commit = () => {
+    const start = value.trim();
+    if (!start) return;
+    const m = start.match(/^([A-Za-z]+)(\d+)$/);
+    if (!m) { setError('e.g. D500'); return; }
+    setError('');
+    onFill(m[1], m[2]);
+  };
+  return (
+    <div style={{ marginTop: 4 }}>
+      <input value={value} placeholder="start addr, auto-fill" onChange={e => setValue(e.target.value)}
+        onBlur={commit} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+        style={{
+          width: '100%', boxSizing: 'border-box', padding: '4px 6px', fontSize: 10.5, fontWeight: 600,
+          fontFamily: 'inherit', textAlign: 'center', outline: 'none', borderRadius: 4,
+          background: '#FFFFFF', color: T.textDim, border: `1px solid ${T.border}`, letterSpacing: 0.3,
+        }} />
+      {error && <div style={{ fontSize: 9.5, color: T.danger, textAlign: 'center', marginTop: 2 }}>{error}</div>}
+    </div>
+  );
+}
 
-const Row = memo(function Row({ n, name, bypassOn, time, onToggle, onTime, onCommit }) {
+function FieldTypeSelect({ value, onChange }) {
+  return (
+    <select value={value} onChange={e => onChange(e.target.value)} style={{
+      width: '100%', boxSizing: 'border-box', padding: '3px 4px', fontSize: 10, fontWeight: 700,
+      fontFamily: 'inherit', textAlign: 'center', outline: 'none', borderRadius: 5, marginTop: 4,
+      background: '#FFFFFF', color: T.accent, border: `1px solid ${T.border}`,
+    }}>
+      {TAG_DATA_TYPES.map(t => <option key={t.id} value={t.id}>{t.id}</option>)}
+    </select>
+  );
+}
+
+const Row = memo(function Row({ frozen, n, name, bypassOn, addr, live, onToggle, onAddr }) {
   return (
     <div style={{
       display: 'grid', gridTemplateColumns: COLS, gap: 12, alignItems: 'center',
-      padding: '4px 16px', borderBottom: `1px solid ${T.border}55`,
+      padding: '6px 16px', borderBottom: `1px solid ${T.border}55`,
       background: n % 2 ? T.panelBg : T.cardBg,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -44,33 +84,34 @@ const Row = memo(function Row({ n, name, bypassOn, time, onToggle, onTime, onCom
           isRight={bypassOn} onToggle={() => onToggle(n)}
         />
       </div>
-      <input
-        type="number" step="any" min="0" placeholder="—"
-        aria-label={`Drip Tray Station ${n} Top Drip Time`}
-        value={time}
-        onChange={e => onTime(n, e.target.value)}
-        onBlur={() => onCommit(n)}
-        onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
-        style={{
-          width: '100%', boxSizing: 'border-box', padding: '7px 10px', fontSize: 13, fontWeight: 600,
-          fontFamily: 'inherit', textAlign: 'right', outline: 'none', borderRadius: 6,
-          background: '#FFFFFF', color: T.textWh,
-          border: `1.5px solid ${badTime(time) ? T.danger : T.border}`,
-        }}
-      />
+      {frozen ? (
+        <div style={frozenValueStyle}>{live}</div>
+      ) : (
+        <div>
+          <input value={addr} placeholder="address" style={addrInput()}
+            onChange={e => onAddr(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+          <div style={liveValueStyle}>{live}</div>
+        </div>
+      )}
     </div>
   );
 });
 
-// stationNames comes from the app shell through SettingsPage's pageContext, so
-// each drip tray shows the same name the Stations page uses.
-export default function DripTrayBypassPage({ stationNames = [] }) {
+// stations / stationNames / grpcTags / grpcConnected / isFrozen /
+// settingsFieldAddresses / onSaveSettingsFieldAddresses / settingsFieldTypes /
+// onSaveSettingsFieldTypes come from the app shell through SettingsPage's
+// pageContext — the real configured station list (fixes the old hardcoded
+// DRIP_TRAY_STATIONS = 30), same props TemperatureSettingsPage.jsx uses.
+// Bypass stays local-only (an operator control, no live tag behind it).
+export default function DripTrayBypassPage({
+  stations = [], stationNames = [], grpcTags = {}, grpcConnected = false, isFrozen = false,
+  settingsFieldAddresses = {}, onSaveSettingsFieldAddresses,
+  settingsFieldTypes = {}, onSaveSettingsFieldTypes,
+}) {
   const [bypass, setBypass] = useState(loadDripBypass);
-  const [times, setTimes] = useState(loadDripTimes);
-  const [flash, setFlash] = useState(false);
-  const flashTimer = useRef(null);
+  const dataType = getSettingsFieldType(settingsFieldTypes, PAGE_ID, FIELD_ID);
 
-  // A switch: takes effect and is stored immediately.
   const toggle = useCallback(n => setBypass(prev => {
     const next = { ...prev };
     if (next[n] === 'on') delete next[n]; else next[n] = 'on';
@@ -78,38 +119,44 @@ export default function DripTrayBypassPage({ stationNames = [] }) {
     return next;
   }), []);
 
-  const setTime = useCallback((n, value) => {
-    setFlash(false);
-    setTimes(prev => ({ ...prev, [n]: value }));
-  }, []);
+  const liveOf = tagName => {
+    const live = grpcConnected ? grpcTags[tagName] : null;
+    const num = live ? Number(live.value) : NaN;
+    return Number.isFinite(num) ? num.toFixed(1) : '—';
+  };
 
-  const anyBad = STATIONS.some(n => badTime(times[n] ?? ''));
+  const rows = useMemo(() => stations.map((st, i) => {
+    const stationId = String(st.id);
+    const addr = getSettingsFieldAddress(settingsFieldAddresses, PAGE_ID, FIELD_ID, stationId);
+    return {
+      stationId, n: i + 1, name: stationNames[i] || `Station ${i + 1}`,
+      addr, live: addr ? liveOf(`STATION_${stationId}_SET_${PAGE_ID}_${FIELD_ID}`) : '—',
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [stations, stationNames, settingsFieldAddresses, grpcTags, grpcConnected]);
 
-  // Saves on blur, never on every keystroke. A bad cell is left exactly as
-  // typed, red border and all, and simply isn't persisted until it's fixed.
-  // `tidy` (empty/invalid cells dropped) is recomputed fresh from `times`
-  // every time, so this always reflects whatever's currently on screen.
-  const commitTime = useCallback(n => {
-    if (badTime(times[n] ?? '')) return;
-    saveDripTimes(tidy(times));
-    setFlash(true);
-    clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => setFlash(false), 1200);
-  }, [times]);
+  const setAddr = (stationId, address) => {
+    onSaveSettingsFieldAddresses?.(setSettingsFieldAddress(settingsFieldAddresses, PAGE_ID, FIELD_ID, stationId, address));
+  };
+  const setType = v => onSaveSettingsFieldTypes?.(setSettingsFieldType(settingsFieldTypes, PAGE_ID, FIELD_ID, v));
+
+  // Builds the whole updated addresses object in one local pass before
+  // saving once (Gotcha #7 shape).
+  const fillFrom = (prefix, startDigits) => {
+    const width = startDigits.length;
+    const base = parseInt(startDigits, 10);
+    let next = settingsFieldAddresses;
+    rows.forEach((r, i) => {
+      const address = `${prefix}${String(base + i).padStart(width, '0')}`;
+      next = setSettingsFieldAddress(next, PAGE_ID, FIELD_ID, r.stationId, address);
+    });
+    onSaveSettingsFieldAddresses?.(next);
+  };
 
   return (
     <div style={{ maxWidth: 720, margin: '0 auto' }}>
-      <div style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-        flexWrap: 'wrap', marginBottom: 12,
-      }}>
-        <div style={{ fontSize: 12, color: T.textDim }}>
-          Bypass and Top Drip Time both apply as soon as you set them
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {anyBad && <span style={{ fontSize: 12, fontWeight: 700, color: T.danger }}>Times must be 0 or more</span>}
-          {!anyBad && flash && <span style={{ fontSize: 12, fontWeight: 700, color: T.ok }}>✔ Saved</span>}
-        </div>
+      <div style={{ fontSize: 12, color: T.textDim, marginBottom: 12 }}>
+        Bypass applies as soon as you set it. Top Drip Time is a live reading from the address below.
       </div>
 
       <div style={{ background: T.panelBg, border: `1px solid ${T.border}`, borderRadius: 10, overflow: 'hidden' }}>
@@ -120,14 +167,20 @@ export default function DripTrayBypassPage({ stationNames = [] }) {
         }}>
           <div>DRIP TRAY</div>
           <div style={{ textAlign: 'center' }}>BYPASS</div>
-          <div style={{ textAlign: 'right' }}>TOP DRIP TIME</div>
+          <div style={{ textAlign: 'center' }}>
+            TOP DRIP TIME
+            {!isFrozen && <>
+              <StartAddrBox onFill={fillFrom} />
+              <FieldTypeSelect value={dataType} onChange={setType} />
+            </>}
+          </div>
         </div>
         <div style={{ maxHeight: 'calc(100vh - 330px)', minHeight: 220, overflowY: 'auto' }}>
-          {STATIONS.map(n => (
+          {rows.map(r => (
             <Row
-              key={n} n={n} name={stationNames[n - 1] || `Station ${n}`}
-              bypassOn={bypass[n] === 'on'} time={times[n] ?? ''}
-              onToggle={toggle} onTime={setTime} onCommit={commitTime}
+              key={r.stationId} frozen={isFrozen} n={r.n} name={r.name}
+              bypassOn={bypass[r.n] === 'on'} addr={r.addr} live={r.live}
+              onToggle={toggle} onAddr={v => setAddr(r.stationId, v)}
             />
           ))}
         </div>

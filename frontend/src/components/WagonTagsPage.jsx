@@ -400,6 +400,7 @@ export default function WagonTagsPage({ userCfg, wagonTags, onSave, onBack }) {
           <span style={{ color: MODE_COL.service, fontWeight: 800 }}>blue</span> = SERVICE) and a label suffix
           (W1-A / W1-M / W1-S). Leave all three blank to leave a wagon with no mode indicator.
         </div>
+
       </div>
 
       {/* ── Footer ── */}

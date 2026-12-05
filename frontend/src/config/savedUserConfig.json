@@ -20,259 +20,302 @@
       "name": "LOAD_AT_STATION_1",
       "label": "Loading",
       "type": "uint16",
-      "address": "D701"
+      "address": "D701",
+      "color": "#24864b"
     },
     "2": {
       "name": "LOAD_AT_STATION_2",
       "label": "Degreasing",
       "type": "uint16",
-      "address": "D702"
+      "address": "D702",
+      "color": "#278f36"
     },
     "3": {
       "name": "LOAD_AT_STATION_3",
       "label": "Anodic Cleaning",
       "type": "uint16",
-      "address": "D703"
+      "address": "D703",
+      "color": "#6b20a1"
     },
     "4": {
       "name": "LOAD_AT_STATION_4",
       "label": "Water Rinse",
       "type": "uint16",
-      "address": "D704"
+      "address": "D704",
+      "color": "#218776"
     },
     "5": {
       "name": "LOAD_AT_STATION_5",
       "label": "Cascade Rinse",
       "type": "uint16",
-      "address": "D705"
+      "address": "D705",
+      "color": "#1a2699"
     },
     "6": {
       "name": "LOAD_AT_STATION_6",
       "label": "Acid Pickling/ up down op",
       "type": "uint16",
-      "address": "D706"
+      "address": "D706",
+      "color": "#209676"
     },
     "7": {
       "name": "LOAD_AT_STATION_7",
       "label": "Acid Dip",
       "type": "uint16",
-      "address": "D707"
+      "address": "D707",
+      "color": "#8a25a1"
     },
     "8": {
       "name": "LOAD_AT_STATION_8",
       "label": "Water Rinse",
       "type": "uint16",
-      "address": "D708"
+      "address": "D708",
+      "color": "#79a822"
     },
     "9": {
       "name": "LOAD_AT_STATION_9",
       "label": "Cascade Rinse",
       "type": "uint16",
-      "address": "D709"
+      "address": "D709",
+      "color": "#9e1b93"
     },
     "10": {
       "name": "LOAD_AT_STATION_10",
       "label": "Activation",
       "type": "uint16",
-      "address": "D710"
+      "address": "D710",
+      "color": "#bfc21e"
     },
     "11": {
       "name": "LOAD_AT_STATION_11",
       "label": "Alkaline Zn-Ni Plating 1",
       "type": "uint16",
-      "address": "D711"
+      "address": "D711",
+      "color": "#974c1d"
     },
     "12": {
       "name": "LOAD_AT_STATION_12",
       "label": "Alkaline Zn-Ni Plating 2",
       "type": "uint16",
-      "address": "D712"
+      "address": "D712",
+      "color": "#be7b29"
     },
     "13": {
       "name": "LOAD_AT_STATION_13",
       "label": "Alkaline Zn-Ni Plating 3",
       "type": "uint16",
-      "address": "D713"
+      "address": "D713",
+      "color": "#23c6c8"
     },
     "14": {
       "name": "LOAD_AT_STATION_14",
       "label": "Alkaline Zn-Ni Plating 4",
       "type": "uint16",
-      "address": "D714"
+      "address": "D714",
+      "color": "#2d6eb4"
     },
     "15": {
       "name": "LOAD_AT_STATION_15",
       "label": "Alkaline Zn-Ni Plating 5",
       "type": "uint16",
-      "address": "D715"
+      "address": "D715",
+      "color": "#2a65b2"
     },
     "16": {
       "name": "LOAD_AT_STATION_16",
       "label": "Alkaline Zn-Ni Plating 6",
       "type": "uint16",
-      "address": "D716"
+      "address": "D716",
+      "color": "#34a221"
     },
     "17": {
       "name": "LOAD_AT_STATION_17",
       "label": "Alkaline Zn-Ni Plating 7",
       "type": "uint16",
-      "address": "D717"
+      "address": "D717",
+      "color": "#51208e"
     },
     "18": {
       "name": "LOAD_AT_STATION_18",
       "label": "Alkaline Zn-Ni Plating 8",
       "type": "uint16",
-      "address": "D718"
+      "address": "D718",
+      "color": "#258c87"
     },
     "19": {
       "name": "LOAD_AT_STATION_19",
       "label": "Dragout",
       "type": "uint16",
-      "address": "D719"
+      "address": "D719",
+      "color": "#24aa63"
     },
     "20": {
       "name": "LOAD_AT_STATION_20",
       "label": "Single Rinse",
       "type": "uint16",
-      "address": "D720"
+      "address": "D720",
+      "color": "#b8a61d"
     },
     "21": {
       "name": "LOAD_AT_STATION_21",
       "label": "CS- Barrel to Basket Unloading",
       "type": "uint16",
-      "address": "D721"
+      "address": "D721",
+      "color": "#b4b41f"
     },
     "22": {
       "name": "LOAD_AT_STATION_22",
       "label": "CS- Basket Loading",
       "type": "uint16",
-      "address": "D722"
+      "address": "D722",
+      "color": "#8aaf25"
     },
     "23": {
       "name": "LOAD_AT_STATION_23",
       "label": "HCL Dip",
       "type": "uint16",
-      "address": "D723"
+      "address": "D723",
+      "color": "#915516"
     },
     "24": {
       "name": "LOAD_AT_STATION_24",
       "label": "Cascade Rinse",
       "type": "uint16",
-      "address": "D724"
+      "address": "D724",
+      "color": "#2a739d"
     },
     "25": {
       "name": "LOAD_AT_STATION_25",
       "label": "Water Rinse",
       "type": "uint16",
-      "address": "D725"
+      "address": "D725",
+      "color": "#b37032"
     },
     "26": {
       "name": "LOAD_AT_STATION_26",
       "label": "Nitric Acid Dip",
       "type": "uint16",
-      "address": "D726"
+      "address": "D726",
+      "color": "#3f1eaa"
     },
     "27": {
       "name": "LOAD_AT_STATION_27",
       "label": "Cascade Rinse",
       "type": "uint16",
-      "address": "D727"
+      "address": "D727",
+      "color": "#9c2b3a"
     },
     "28": {
       "name": "LOAD_AT_STATION_28",
       "label": "Water Rinse",
       "type": "uint16",
-      "address": "D728"
+      "address": "D728",
+      "color": "#a528b1"
     },
     "29": {
       "name": "LOAD_AT_STATION_29",
       "label": "Passivation -1 Silver",
       "type": "uint16",
-      "address": "D729"
+      "address": "D729",
+      "color": "#9a2170"
     },
     "30": {
       "name": "LOAD_AT_STATION_30",
       "label": "Cascade Rinse",
       "type": "uint16",
-      "address": "D730"
+      "address": "D730",
+      "color": "#24a76c"
     },
     "31": {
       "name": "LOAD_AT_STATION_31",
       "label": "Water Rinse",
       "type": "uint16",
-      "address": "D731"
+      "address": "D731",
+      "color": "#391f99"
     },
     "32": {
       "name": "LOAD_AT_STATION_32",
       "label": "Hot Water Rinse",
       "type": "uint16",
-      "address": "D732"
+      "address": "D732",
+      "color": "#8f2430"
     },
     "33": {
       "name": "LOAD_AT_STATION_33",
       "label": "Passivation -2 Black",
       "type": "uint16",
-      "address": "D733"
+      "address": "D733",
+      "color": "#ae8231"
     },
     "34": {
       "name": "LOAD_AT_STATION_34",
       "label": "Cascade Rinse",
       "type": "uint16",
-      "address": "D734"
+      "address": "D734",
+      "color": "#2853a7"
     },
     "35": {
       "name": "LOAD_AT_STATION_35",
       "label": "Water Rinse",
       "type": "uint16",
-      "address": "D735"
+      "address": "D735",
+      "color": "#672690"
     },
     "36": {
       "name": "LOAD_AT_STATION_36",
       "label": "Hot Water Rinse",
       "type": "uint16",
-      "address": "D736"
+      "address": "D736",
+      "color": "#7c2fb4"
     },
     "37": {
       "name": "LOAD_AT_STATION_37",
       "label": "Single Rinse",
       "type": "uint16",
-      "address": "D737"
+      "address": "D737",
+      "color": "#947223"
     },
     "38": {
       "name": "LOAD_AT_STATION_38",
       "label": "Basket Wash",
       "type": "uint16",
-      "address": "D738"
+      "address": "D738",
+      "color": "#29b237"
     },
     "39": {
       "name": "LOAD_AT_STATION_39",
       "label": "Dehydrator",
       "type": "uint16",
-      "address": "D739"
+      "address": "D739",
+      "color": "#c6bb21"
     },
     "40": {
       "name": "LOAD_AT_STATION_40",
       "label": "Top Coat- 1",
       "type": "uint16",
-      "address": "D740"
+      "address": "D740",
+      "color": "#294895"
     },
     "41": {
       "name": "LOAD_AT_STATION_41",
       "label": "Top Coat- 2",
       "type": "uint16",
-      "address": "D741"
+      "address": "D741",
+      "color": "#257981"
     },
     "42": {
       "name": "LOAD_AT_STATION_42",
       "label": "Dryer",
       "type": "uint16",
-      "address": "D742"
+      "address": "D742",
+      "color": "#9eba2e"
     },
     "43": {
       "name": "LOAD_AT_STATION_43",
       "label": "Unloading",
       "type": "uint16",
-      "address": "D743"
+      "address": "D743",
+      "color": "#7ca82b"
     }
   },
   "wagonTags": {
@@ -1399,10 +1442,10 @@
         "32": "D4167",
         "33": "D4168",
         "36": "D4169",
+        "38": "D4173",
         "40": "D4170",
         "41": "D4171",
-        "42": "D4172",
-        "38": "D4173"
+        "42": "D4172"
       },
       "highSet": {
         "2": "D4141",
@@ -1420,10 +1463,10 @@
         "32": "D4147",
         "33": "D4148",
         "36": "D4149",
+        "38": "D4153",
         "40": "D4150",
         "41": "D4151",
-        "42": "D4152",
-        "38": "D4153"
+        "42": "D4152"
       }
     }
   },
@@ -1668,5 +1711,25 @@
         "name": "Alkaline"
       }
     ]
-  }
+  },
+  "dipTrays": [
+    {
+      "id": "dt_svz1u0za",
+      "wagonId": "2",
+      "slideTag": {
+        "name": "",
+        "address": "",
+        "type": "bool"
+      }
+    },
+    {
+      "id": "dt_eo2jmuee",
+      "wagonId": "1",
+      "slideTag": {
+        "name": "",
+        "address": "",
+        "type": "bool"
+      }
+    }
+  ]
 }

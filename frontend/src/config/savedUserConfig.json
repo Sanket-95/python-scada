@@ -2026,16 +2026,13 @@
       }
     ]
   },
-  "dipTrays": [
-    {
-      "id": "dt_jrsi5q1t",
-      "wagonId": "2",
-      "slideTag": {
-        "name": "",
-        "address": "",
-        "type": "bool"
-      }
-    }
-  ],
-  "crossTrolleys": []
+  "dipTrays": [],
+  "crossTrolleys": [],
+  "alarmTimeRows": [
+    { "id": "lift", "label": "Lift" },
+    { "id": "lower", "label": "Lower" },
+    { "id": "slowForward", "label": "Slow Forward" },
+    { "id": "slowBackward", "label": "Slow Backward" },
+    { "id": "topDrip", "label": "Top Drip Time" }
+  ]
 }

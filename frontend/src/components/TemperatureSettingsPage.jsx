@@ -10,9 +10,22 @@ const T = {
   textWh: '#1A2035', textLt: '#3A4F6A', textDim: '#8090A8',
 };
 
-const COLS = '1fr 170px 170px 170px';
 const PAGE_ID = 'temperature';
 const PARAM_KIND = 'Actual Temperature'; // the shared entity — see tagConfig.js's PARAM_KINDS
+
+// Low/High Set Point used to be a fixed pair; on request (same "+Add/x
+// remove" treatment Alarm Time's rows just got), the column SET itself is
+// now configurable — userCfg.temperatureColumns, defaulting to these two
+// so the screen isn't empty on first load, same ALARM_TIME_DEFAULT_ROWS
+// convention. ACTUAL TEMP stays a fixed, non-removable column (not part of
+// this list) because it's tied to the shared stationParams "Actual
+// Temperature" entity that ALSO decides which stations show up as rows at
+// all — removing it here would change the row set, a different and much
+// bigger ask than "add/remove a field column" is.
+export const TEMPERATURE_DEFAULT_COLUMNS = [
+  { id: 'lowSet', label: 'Low Set Point' },
+  { id: 'highSet', label: 'High Set Point' },
+];
 
 const addrInput = () => ({
   width: '100%', boxSizing: 'border-box', padding: '6px 8px', fontSize: 12.5, fontWeight: 600,
@@ -141,14 +154,13 @@ function CenterToast({ toast, onClose }) {
 // Only re-renders when its own cells change — the live tag stream ticks
 // constantly, and 60+ rows shouldn't all repaint for that.
 const Row = memo(function Row({
-  frozen, no, name, stationId, low, lowLive, lowLiveNum, hasLowAddr,
-  high, highLive, highLiveNum, hasHighAddr, actualAddr, actualLive,
-  onChangeLow, onChangeHigh, onChangeActual, onToast,
+  frozen, no, name, stationId, cols, colValues, actualAddr, actualLive,
+  onChangeCol, onChangeActual, onToast,
 }) {
   const onKeyDown = e => e.key === 'Enter' && e.currentTarget.blur();
   return (
     <div style={{
-      display: 'grid', gridTemplateColumns: COLS, gap: 12, alignItems: 'center',
+      display: 'grid', gridTemplateColumns: `1fr ${cols.map(() => '170px').join(' ')} 170px`, gap: 12, alignItems: 'center',
       padding: '7px 16px', borderBottom: `1px solid ${T.border}55`,
       background: no % 2 ? T.panelBg : T.cardBg,
     }}>
@@ -165,24 +177,22 @@ const Row = memo(function Row({
 
       {frozen ? (
         <>
-          <WritableValueCell pageId={PAGE_ID} fieldId="lowSet" fieldLabel="Low Set Point"
-            stationId={stationId} stationName={name} liveValue={lowLiveNum} hasAddress={hasLowAddr} onToast={onToast} />
-          <WritableValueCell pageId={PAGE_ID} fieldId="highSet" fieldLabel="High Set Point"
-            stationId={stationId} stationName={name} liveValue={highLiveNum} hasAddress={hasHighAddr} onToast={onToast} />
+          {cols.map(col => (
+            <WritableValueCell key={col.id} pageId={PAGE_ID} fieldId={col.id} fieldLabel={col.label}
+              stationId={stationId} stationName={name} liveValue={colValues[col.id].liveNum}
+              hasAddress={colValues[col.id].hasAddr} onToast={onToast} />
+          ))}
           <div style={frozenValueStyle}>{actualLive}</div>
         </>
       ) : (
         <>
-          <div>
-            <input value={low} placeholder="address, e.g. D500" style={addrInput()}
-              onChange={e => onChangeLow(e.target.value)} onKeyDown={onKeyDown} />
-            <div style={liveValueStyle}>{lowLive}</div>
-          </div>
-          <div>
-            <input value={high} placeholder="address, e.g. D500" style={addrInput()}
-              onChange={e => onChangeHigh(e.target.value)} onKeyDown={onKeyDown} />
-            <div style={liveValueStyle}>{highLive}</div>
-          </div>
+          {cols.map(col => (
+            <div key={col.id}>
+              <input value={colValues[col.id].addr} placeholder="address, e.g. D500" style={addrInput()}
+                onChange={e => onChangeCol(col.id, e.target.value)} onKeyDown={onKeyDown} />
+              <div style={liveValueStyle}>{colValues[col.id].live}</div>
+            </div>
+          ))}
           <div>
             <input value={actualAddr} placeholder="address, e.g. D100" style={addrInput()}
               onChange={e => onChangeActual(e.target.value)} onKeyDown={onKeyDown} />
@@ -240,6 +250,36 @@ function FieldTypeSelect({ value, onChange }) {
   );
 }
 
+// AddColumnForm — "+Add Field" for the dynamic Low/High-style column set
+// (draftColumns), same labeled-input shape as Alarm Time's AddRowForm, just
+// for columns instead of rows.
+function AddColumnForm({ onAdd }) {
+  const [label, setLabel] = useState('');
+  const submit = () => {
+    const trimmed = label.trim();
+    if (!trimmed) return;
+    onAdd(trimmed);
+    setLabel('');
+  };
+  return (
+    <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+      <input value={label} placeholder="New field name, e.g. Alarm Set Point"
+        onChange={e => setLabel(e.target.value)}
+        onKeyDown={e => e.key === 'Enter' && submit()}
+        style={{
+          flex: 1, boxSizing: 'border-box', padding: '8px 10px', fontSize: 12.5, fontWeight: 600,
+          fontFamily: 'inherit', outline: 'none', borderRadius: 6,
+          background: '#FFFFFF', color: T.textWh, border: `1.5px solid ${T.border}`,
+        }} />
+      <button onClick={submit} style={{
+        padding: '8px 18px', fontSize: 12.5, fontWeight: 700,
+        background: T.accent, border: 'none', color: '#FFFFFF',
+        cursor: 'pointer', borderRadius: 6, fontFamily: 'inherit', whiteSpace: 'nowrap',
+      }}>+ Add Field</button>
+    </div>
+  );
+}
+
 // stations / stationNames / stationParams / onSaveStationParams /
 // settingsFieldAddresses / onSaveSettingsFieldAddresses / settingsFieldTypes /
 // onSaveSettingsFieldTypes come from the app shell through SettingsPage's
@@ -289,34 +329,39 @@ function FieldTypeSelect({ value, onChange }) {
 // lag behind an unsaved edit in the box above it until Save is pressed.
 //
 // isFrozen (true only inside a generated exe) switches the whole screen to a
-// read-only display of just the live values for everything EXCEPT Low/High
-// Set Point — no address boxes, no type dropdowns, no array-fill, no Save
-// button — since address/type configuration is a one-time setup step done
-// here in THIS dev app before building. Low/High Set Point are different:
-// on request, a deployed exe's operator can edit the live VALUE (not the
-// address, that's still dev-only setup) and have it written straight to
-// the PLC — see WritableValueCell. Actual Temp stays plain read-only even
-// when frozen; it's a sensor reading, there's nothing to write.
+// read-only display of just the live values for everything EXCEPT the
+// dynamic field columns — no address boxes, no type dropdowns, no
+// array-fill, no Save button, no Add/Remove — since address/type/column
+// configuration is a one-time setup step done here in THIS dev app before
+// building. The dynamic field columns are different: on request, a deployed
+// exe's operator can edit the live VALUE (not the address or column set,
+// those are still dev-only setup) and have it written straight to the PLC —
+// see WritableValueCell. Actual Temp stays plain read-only even when
+// frozen; it's a sensor reading, there's nothing to write.
 export default function TemperatureSettingsPage({
   stations = [], stationNames = [], grpcTags = {}, grpcConnected = false, isFrozen = false,
+  temperatureColumns = [], onSaveTemperatureColumns,
   stationParams = {}, onSaveStationParams,
   settingsFieldAddresses = {}, onSaveSettingsFieldAddresses,
   settingsFieldTypes = {}, onSaveSettingsFieldTypes,
 }) {
   const fields = settingsFieldAddresses[PAGE_ID] || {};
-  const lowAddrs = fields.lowSet || {};
-  const highAddrs = fields.highSet || {};
-  const savedLowType = getSettingsFieldType(settingsFieldTypes, PAGE_ID, 'lowSet');
-  const savedHighType = getSettingsFieldType(settingsFieldTypes, PAGE_ID, 'highSet');
 
   // Local draft state — see the big comment above. Initializers run once on
   // mount only, seeded from whatever's already saved; typing never touches
-  // settingsFieldAddresses/settingsFieldTypes/stationParams directly, only
-  // Save does.
-  const [draftLow, setDraftLow] = useState(() => ({ ...lowAddrs }));
-  const [draftHigh, setDraftHigh] = useState(() => ({ ...highAddrs }));
-  const [draftLowType, setDraftLowType] = useState(savedLowType);
-  const [draftHighType, setDraftHighType] = useState(savedHighType);
+  // settingsFieldAddresses/settingsFieldTypes/stationParams/
+  // temperatureColumns directly, only Save does.
+  const [draftColumns, setDraftColumns] = useState(() => temperatureColumns.map(c => ({ ...c })));
+  const [draftAddrs, setDraftAddrs] = useState(() => {
+    const init = {};
+    temperatureColumns.forEach(col => { init[col.id] = { ...(fields[col.id] || {}) }; });
+    return init;
+  });
+  const [draftTypes, setDraftTypes] = useState(() => {
+    const init = {};
+    temperatureColumns.forEach(col => { init[col.id] = getSettingsFieldType(settingsFieldTypes, PAGE_ID, col.id); });
+    return init;
+  });
   const [draftActualAddr, setDraftActualAddr] = useState(() => {
     const init = {};
     stations.forEach(st => {
@@ -378,57 +423,91 @@ export default function TemperatureSettingsPage({
       // Live lookups gate on the SAVED address (what plc_publisher.py is
       // actually polling right now), not the draft — an unsaved edit has no
       // live value yet, by definition.
-      const savedLowAddr = lowAddrs[stationId] || '';
-      const savedHighAddr = highAddrs[stationId] || '';
+      const colValues = {};
+      draftColumns.forEach(col => {
+        const savedAddr = fields[col.id]?.[stationId] || '';
+        colValues[col.id] = {
+          addr: draftAddrs[col.id]?.[stationId] ?? '',
+          hasAddr: Boolean(savedAddr),
+          // Same tag-name conventions the backend publishes under —
+          // station_param_tag_name / settings_field_tag_name in
+          // plc_publisher.py, which both ends must agree on exactly.
+          live: savedAddr ? liveOf(`STATION_${stationId}_SET_${PAGE_ID}_${col.id}`) : '—',
+          liveNum: savedAddr ? liveOfRaw(`STATION_${stationId}_SET_${PAGE_ID}_${col.id}`) : null,
+        };
+      });
       out.push({
         stationId, no, name: stationNames[i] || `Station ${i + 1}`,
-        low: draftLow[stationId] ?? '', high: draftHigh[stationId] ?? '',
+        colValues,
         actualAddr: draftActualAddr[stationId] ?? '',
-        hasLowAddr: Boolean(savedLowAddr), hasHighAddr: Boolean(savedHighAddr),
-        // Same tag-name conventions the backend publishes under —
-        // station_param_tag_name / settings_field_tag_name in
-        // plc_publisher.py, which both ends must agree on exactly.
-        lowLive: savedLowAddr ? liveOf(`STATION_${stationId}_SET_${PAGE_ID}_lowSet`) : '—',
-        highLive: savedHighAddr ? liveOf(`STATION_${stationId}_SET_${PAGE_ID}_highSet`) : '—',
-        lowLiveNum: savedLowAddr ? liveOfRaw(`STATION_${stationId}_SET_${PAGE_ID}_lowSet`) : null,
-        highLiveNum: savedHighAddr ? liveOfRaw(`STATION_${stationId}_SET_${PAGE_ID}_highSet`) : null,
         actualLive: liveOf(`STATION_${stationId}_P${found.index}`),
       });
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stations, stationNames, stationParams, lowAddrs, highAddrs, draftLow, draftHigh, draftActualAddr, grpcTags, grpcConnected]);
+  }, [stations, stationNames, stationParams, draftColumns, fields, draftAddrs, draftActualAddr, grpcTags, grpcConnected]);
 
   // Array-fill only ever touches the stations actually shown here — never
   // the ones filtered out above, which have no Actual Temperature entry and
   // so aren't relevant to this screen at all. Fills the local draft only —
   // same as any other edit here, it's committed on Save, not immediately.
-  const fillDraftFrom = (setDraft, prefix, startDigits) => {
+  const fillColDraftFrom = (colId, prefix, startDigits) => {
     const width = startDigits.length;
     const base = parseInt(startDigits, 10);
-    setDraft(prev => {
+    setDraftAddrs(prev => {
+      const next = { ...prev, [colId]: { ...(prev[colId] || {}) } };
+      rows.forEach((r, i) => { next[colId][r.stationId] = `${prefix}${String(base + i).padStart(width, '0')}`; });
+      return next;
+    });
+  };
+  const fillActualDraftFrom = (prefix, startDigits) => {
+    const width = startDigits.length;
+    const base = parseInt(startDigits, 10);
+    setDraftActualAddr(prev => {
       const next = { ...prev };
       rows.forEach((r, i) => { next[r.stationId] = `${prefix}${String(base + i).padStart(width, '0')}`; });
       return next;
     });
   };
 
+  // "+Add Field"/"x remove" for the dynamic column set — on request, same
+  // treatment Alarm Time's rows just got. Slugify + dedupe, same pattern as
+  // RectifierSettingsPage.jsx's addColumn/removeColumn. Draft-only until
+  // Save, consistent with every other edit on this screen.
+  const addColumn = label => {
+    const base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'field';
+    let id = base, n = 1;
+    while (draftColumns.some(c => c.id === id)) id = `${base}_${n++}`;
+    setDraftColumns(prev => [...prev, { id, label }]);
+    setDraftTypes(prev => ({ ...prev, [id]: 'int16' }));
+  };
+
+  const removeColumn = id => {
+    if (!window.confirm('Remove this field column? Its configured addresses for every station stay saved but will no longer be shown.')) return;
+    setDraftColumns(prev => prev.filter(c => c.id !== id));
+  };
+
   // Builds the WHOLE updated settingsFieldAddresses / settingsFieldTypes /
-  // stationParams objects in one local pass before saving each exactly
-  // once — the Gotcha #7 shape (CLAUDE.md): calling a save prop once per
-  // row/field in a loop instead would have each call read the same stale
-  // prop snapshot and overwrite the previous call's change instead of
-  // building on it.
+  // stationParams / temperatureColumns objects in one local pass before
+  // saving each exactly once — the Gotcha #7 shape (CLAUDE.md): calling a
+  // save prop once per row/field in a loop instead would have each call
+  // read the same stale prop snapshot and overwrite the previous call's
+  // change instead of building on it.
   const handleSave = () => {
+    onSaveTemperatureColumns?.(draftColumns);
+
     let nextAddrs = settingsFieldAddresses;
-    rows.forEach(r => {
-      nextAddrs = setSettingsFieldAddress(nextAddrs, PAGE_ID, 'lowSet', r.stationId, draftLow[r.stationId] ?? '');
-      nextAddrs = setSettingsFieldAddress(nextAddrs, PAGE_ID, 'highSet', r.stationId, draftHigh[r.stationId] ?? '');
+    draftColumns.forEach(col => {
+      rows.forEach(r => {
+        nextAddrs = setSettingsFieldAddress(nextAddrs, PAGE_ID, col.id, r.stationId, draftAddrs[col.id]?.[r.stationId] ?? '');
+      });
     });
     onSaveSettingsFieldAddresses?.(nextAddrs);
 
-    let nextTypes = setSettingsFieldType(settingsFieldTypes, PAGE_ID, 'lowSet', draftLowType);
-    nextTypes = setSettingsFieldType(nextTypes, PAGE_ID, 'highSet', draftHighType);
+    let nextTypes = settingsFieldTypes;
+    draftColumns.forEach(col => {
+      nextTypes = setSettingsFieldType(nextTypes, PAGE_ID, col.id, draftTypes[col.id] || 'int16');
+    });
     onSaveSettingsFieldTypes?.(nextTypes);
 
     let nextParams = stationParams;
@@ -445,8 +524,10 @@ export default function TemperatureSettingsPage({
     setTimeout(() => setSaved(false), 2000);
   };
 
+  const gridCols = `1fr ${draftColumns.map(() => '170px').join(' ')} 170px`;
+
   return (
-    <div style={{ maxWidth: 900, margin: '0 auto' }}>
+    <div style={{ maxWidth: Math.max(900, 300 + draftColumns.length * 170), margin: '0 auto' }}>
       <div style={{ fontSize: 12, color: T.textDim, marginBottom: 12 }}>
         {isFrozen
           ? `${rows.length} station${rows.length === 1 ? '' : 's'} with Actual Temperature configured.`
@@ -454,6 +535,8 @@ export default function TemperatureSettingsPage({
               configure the PLC address for each field — Actual Temp reuses the same address already
               set on Station Info Name Configuration.</>}
       </div>
+
+      {!isFrozen && <AddColumnForm onAdd={addColumn} />}
 
       {rows.length === 0 ? (
         <div style={{
@@ -466,29 +549,32 @@ export default function TemperatureSettingsPage({
       ) : (
         <div style={{ background: T.panelBg, border: `1px solid ${T.border}`, borderRadius: 10, overflow: 'hidden' }}>
           <div style={{
-            display: 'grid', gridTemplateColumns: COLS, gap: 12, padding: '11px 16px',
+            display: 'grid', gridTemplateColumns: gridCols, gap: 12, padding: '11px 16px',
             background: T.cardHdr, borderBottom: `2px solid ${T.accent}`,
             fontSize: 10.5, fontWeight: 800, letterSpacing: 1, color: T.accent,
           }}>
             <div>STATION NAME</div>
-            <div style={{ textAlign: 'center' }}>
-              LOW SET POINT
-              {!isFrozen && <>
-                <StartAddrBox onFill={(p, d) => fillDraftFrom(setDraftLow, p, d)} />
-                <FieldTypeSelect value={draftLowType} onChange={setDraftLowType} />
-              </>}
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              HIGH SET POINT
-              {!isFrozen && <>
-                <StartAddrBox onFill={(p, d) => fillDraftFrom(setDraftHigh, p, d)} />
-                <FieldTypeSelect value={draftHighType} onChange={setDraftHighType} />
-              </>}
-            </div>
+            {draftColumns.map(col => (
+              <div key={col.id} style={{ textAlign: 'center', position: 'relative' }}>
+                {!isFrozen && (
+                  <button onClick={() => removeColumn(col.id)} title="Remove field" style={{
+                    position: 'absolute', top: -4, right: -4, width: 16, height: 16, lineHeight: '14px',
+                    fontSize: 10, border: `1px solid ${T.danger}`, color: T.danger, background: '#FFFFFF',
+                    borderRadius: '50%', cursor: 'pointer', padding: 0,
+                  }}>✕</button>
+                )}
+                <div style={{ textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }} title={col.label}>{col.label}</div>
+                {!isFrozen && <>
+                  <StartAddrBox onFill={(p, d) => fillColDraftFrom(col.id, p, d)} />
+                  <FieldTypeSelect value={draftTypes[col.id] || 'int16'}
+                    onChange={v => setDraftTypes(prev => ({ ...prev, [col.id]: v }))} />
+                </>}
+              </div>
+            ))}
             <div style={{ textAlign: 'center' }}>
               ACTUAL TEMP
               {!isFrozen && <>
-                <StartAddrBox onFill={(p, d) => fillDraftFrom(setDraftActualAddr, p, d)} />
+                <StartAddrBox onFill={fillActualDraftFrom} />
                 <FieldTypeSelect value={draftActualType} onChange={setDraftActualType} />
               </>}
             </div>
@@ -497,11 +583,9 @@ export default function TemperatureSettingsPage({
             {rows.map(r => (
               <Row
                 key={r.stationId} frozen={isFrozen} no={r.no} name={r.name} stationId={r.stationId}
-                low={r.low} lowLive={r.lowLive} lowLiveNum={r.lowLiveNum} hasLowAddr={r.hasLowAddr}
-                high={r.high} highLive={r.highLive} highLiveNum={r.highLiveNum} hasHighAddr={r.hasHighAddr}
+                cols={draftColumns} colValues={r.colValues}
                 actualAddr={r.actualAddr} actualLive={r.actualLive}
-                onChangeLow={v => setDraftLow(prev => ({ ...prev, [r.stationId]: v }))}
-                onChangeHigh={v => setDraftHigh(prev => ({ ...prev, [r.stationId]: v }))}
+                onChangeCol={(colId, v) => setDraftAddrs(prev => ({ ...prev, [colId]: { ...(prev[colId] || {}), [r.stationId]: v } }))}
                 onChangeActual={v => setDraftActualAddr(prev => ({ ...prev, [r.stationId]: v }))}
                 onToast={setToast}
               />

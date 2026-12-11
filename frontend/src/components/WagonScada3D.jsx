@@ -36,6 +36,10 @@ import {
 import { isRunningInsideExe } from '../config/runtimeInfo';
 import { rules3d, loadRules3d, axisForLoadType, speedForLoadType, paramScaleFor } from '../config/rules3d';
 import { getTankTags, getWagonTags, getStationParams, getStationLoadNumbers, getStationLoadNumberType, getStationExtraCols, getStationExtraValues, getStationColumnOrder, getWagonPartNumberTags, getStationParamKinds, paramKindColId, getDipTrays, getWagonsByLine } from '../config/tagConfig';
+import { ALARM_TIME_DEFAULT_ROWS } from '../config/alarmTimes';
+import { TEMPERATURE_DEFAULT_COLUMNS } from './TemperatureSettingsPage';
+import { DEFAULT_PUMPS as SPRAY_PUMP_DEFAULT_PUMPS, DEFAULT_SPRAY_PUMP_COLUMNS } from '../config/sprayPumps';
+import { DEFAULT_DRIP_TRAY_COLUMNS } from '../config/dripTrays';
 import barralImg from '../../barral.png';
 import {
   loadUserConfig, saveUserConfig, buildSimConfig,
@@ -2156,6 +2160,97 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
     setUserCfg(newCfg);
   };
 
+  // Alarm Time Settings' own dynamic row list (on request — "+Add/x
+  // remove", same shape as rectifierColumns above, just rows instead of
+  // columns since Alarm Time's field is a row, not a column — see
+  // AlarmTimeSettingsPage.jsx). Falls back to ALARM_TIME_DEFAULT_ROWS only
+  // when nothing's ever been saved yet (undefined, not just empty — an
+  // explicitly-saved empty list, every row removed by hand, must stay
+  // genuinely empty) — on request, restored so the screen isn't empty on
+  // first load; still fully add/removable from there, defaults included.
+  const alarmTimeRows = useMemo(() => userCfg.alarmTimeRows ?? ALARM_TIME_DEFAULT_ROWS, [userCfg]);
+
+  const handleSaveAlarmTimeRows = newAlarmTimeRows => {
+    const newCfg = { ...userCfgRef.current, alarmTimeRows: newAlarmTimeRows };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
+  // Temperature Settings' own dynamic field-column list (on request — same
+  // "+Add/x remove" treatment as alarmTimeRows above, just columns instead
+  // of rows since Temperature's configurable axis is a column, not a row —
+  // see TemperatureSettingsPage.jsx). Falls back to
+  // TEMPERATURE_DEFAULT_COLUMNS (Low/High Set Point) only when nothing's
+  // ever been saved yet, same undefined-vs-explicitly-empty distinction as
+  // alarmTimeRows. Actual Temp is NOT part of this list — it's a fixed
+  // column tied to the shared stationParams "Actual Temperature" entity.
+  const temperatureColumns = useMemo(
+    () => userCfg.temperatureColumns ?? TEMPERATURE_DEFAULT_COLUMNS,
+    [userCfg]
+  );
+
+  const handleSaveTemperatureColumns = newTemperatureColumns => {
+    const newCfg = { ...userCfgRef.current, temperatureColumns: newTemperatureColumns };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
+  // Spray Pump's own dynamic row (pump) and column list (on request — "row
+  // and column add or remove"), same undefined-vs-explicitly-empty default
+  // fallback as alarmTimeRows/temperatureColumns above. Defaults reproduce
+  // the screen's original fixed structure (2 pumps, Man/Auto + Manual
+  // Off/On rotaries, Healthy/Scrubber Healthy/Output Status indicators) —
+  // see SprayPumpPage.jsx / config/sprayPumps.js.
+  const sprayPumps = useMemo(() => userCfg.sprayPumps ?? SPRAY_PUMP_DEFAULT_PUMPS, [userCfg]);
+  const sprayPumpColumns = useMemo(() => userCfg.sprayPumpColumns ?? DEFAULT_SPRAY_PUMP_COLUMNS, [userCfg]);
+
+  const handleSaveSprayPumps = newSprayPumps => {
+    const newCfg = { ...userCfgRef.current, sprayPumps: newSprayPumps };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
+  const handleSaveSprayPumpColumns = newSprayPumpColumns => {
+    const newCfg = { ...userCfgRef.current, sprayPumpColumns: newSprayPumpColumns };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
+  // Drip Tray Bypass's own extra-row list (on top of the real Mimic
+  // station list, which isn't edited here) and dynamic column list (on
+  // request — "rest of stations can add or remove", "add input read
+  // write or button indicator rotary switch"). Same undefined-vs-
+  // explicitly-empty default fallback as every other dynamic list above.
+  // Defaults reproduce the screen's original fixed structure (BYPASS
+  // rotary + TOP DRIP TIME input) — see DripTrayBypassPage.jsx /
+  // config/dripTrays.js.
+  const dripTrayExtraRows = useMemo(() => userCfg.dripTrayExtraRows ?? [], [userCfg]);
+  const dripTrayColumns = useMemo(() => userCfg.dripTrayColumns ?? DEFAULT_DRIP_TRAY_COLUMNS, [userCfg]);
+
+  const handleSaveDripTrayExtraRows = newDripTrayExtraRows => {
+    const newCfg = { ...userCfgRef.current, dripTrayExtraRows: newDripTrayExtraRows };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
+  const handleSaveDripTrayColumns = newDripTrayColumns => {
+    const newCfg = { ...userCfgRef.current, dripTrayColumns: newDripTrayColumns };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
   // Part Number column's per-wagon required tags (Column Config page's "⚙
   // Configure Part Number Tags" panel) — saved from the same Save button as
   // the rest of that page, just a separate field in userCfg.
@@ -2967,6 +3062,26 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
                 // Time's per-wagon columns use this instead of a hardcoded
                 // wagon count/list.
                 wagons: getWagonsByLine(userCfg).flatMap(({ wagons }) => wagons.map(w => ({ id: w.id, label: `W${w.id}` }))),
+                // Alarm Time's own dynamic row list — see
+                // handleSaveAlarmTimeRows above.
+                alarmTimeRows,
+                onSaveAlarmTimeRows: handleSaveAlarmTimeRows,
+                // Temperature's own dynamic field-column list — see
+                // handleSaveTemperatureColumns above.
+                temperatureColumns,
+                onSaveTemperatureColumns: handleSaveTemperatureColumns,
+                // Spray Pump's own dynamic row/column lists — see
+                // handleSaveSprayPumps/handleSaveSprayPumpColumns above.
+                sprayPumps,
+                onSaveSprayPumps: handleSaveSprayPumps,
+                sprayPumpColumns,
+                onSaveSprayPumpColumns: handleSaveSprayPumpColumns,
+                // Drip Tray Bypass's own extra-row/column lists — see
+                // handleSaveDripTrayExtraRows/handleSaveDripTrayColumns above.
+                dripTrayExtraRows,
+                onSaveDripTrayExtraRows: handleSaveDripTrayExtraRows,
+                dripTrayColumns,
+                onSaveDripTrayColumns: handleSaveDripTrayColumns,
                 grpcTags,
                 grpcConnected,
                 // A deployed exe's operator only needs the live reading, not

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   TAG_DATA_TYPES, orderStationColumns, PART_NUMBER_TAG_FIELDS,
-  getStationParamKinds, paramKindColId, findStationParamEntry, setStationParamAddress,
+  getStationParamKinds, paramKindColId, findStationParamEntry, setStationParamAddress, setStationParamType,
 } from '../config/tagConfig';
 
 // ── Default column definitions ─────────────────────────────────────────────
@@ -22,10 +22,17 @@ const T = {
 // Rows are a read-only mirror of Mimic Page Config's Label column
 // (tankTags[id].label — the common/canonical Station Name source, same as
 // StationNamesConfigPage.jsx), one row per configured tank/station. Station
-// No/Name/Load No Tag are not independently editable; Save just persists
-// this list (with the enabled/dataType/tagName/address fields
-// StationInfoPage.jsx's rendering switch still reads) into stationColCfg.
-// On top of that fixed set, "+ Add Column" lets the user add any number of
+// No/Name are not independently editable; Save just persists this list
+// (with the enabled/dataType/tagName/address fields StationInfoPage.jsx's
+// rendering switch still reads) into stationColCfg. LOAD NO TAG, however,
+// IS editable here (on request) — same underlying userCfg.stationLoadNumbers
+// StationNamesConfigPage.jsx's own "LOAD NUMBER" column edits, same
+// shared-editing shape as the parameter-kind columns below: a per-station
+// address input plus a header start-address box that auto-fills every row
+// incrementally on blur (same scheme as StationNamesConfigPage.jsx's own
+// array fill), saved via onSaveLoadNumbers alongside everything else from
+// this page's one Save button. A value typed on either page shows up on
+// the other. On top of that fixed set, "+ Add Column" lets the user add any number of
 // extra columns (own name + PLC data type), each with a per-station editable
 // address and a start-address box that auto-fills every row incrementally on
 // blur (same scheme as StationNamesConfigPage.jsx's Load Number array
@@ -48,14 +55,27 @@ const T = {
 // Temperature / PH / Current / …, see tagConfig.js's PARAM_KINDS), appears
 // automatically for any kind already configured on at least one station via
 // STATION INFO — NAME CONFIGURATION's flexible parameter list
-// (userCfg.stationParams) — not addable/removable from here, but every
-// station's address for that kind IS editable right here too (same
-// underlying tags, just a column-wise view), saved via onSaveStationParams
-// into the same userCfg.stationParams that page edits.
+// (userCfg.stationParams) — not addABLE from here (a kind only comes into
+// existence via that page's "+ Add Parameter"), but every station's address
+// for that kind IS editable right here too (same underlying tags, just a
+// column-wise view), saved via onSaveStationParams into the same
+// userCfg.stationParams that page edits. Its data type is a single shared
+// header dropdown (on request — same one-type-per-column shape as Load No
+// Tag / custom columns, not per-station), applied to every station that
+// already has an entry for that kind via getParamColumnType/
+// setParamColumnType — a station with no entry for this kind is left alone,
+// never given a spurious blank one just to hold a type. IS removABLE from
+// here too (on request) — the header's × (removeParamColumn) deletes this
+// kind's entry from every station at once, same end result as deleting it
+// station-by-station on Name Configuration.
+// PART NUMBER has no type selector — it isn't a single plain-address tag
+// (its 6 wagon source tags have fixed backend types, see _PART_NUMBER_FIELDS
+// in plc_publisher.py) and its own value is a DB lookup result, not a raw
+// PLC read.
 export default function StationColumnConfigPage({
-  tankTags = {}, stationLoadNumbers = {}, extraCols = [], extraAddrs = {}, columnOrder,
+  tankTags = {}, stationLoadNumbers = {}, loadNumberType = 'int16', extraCols = [], extraAddrs = {}, columnOrder,
   wagonTags = {}, partNumberTags = {}, stationParams = {},
-  onSave, onSaveExtra, onSavePartNumberTags, onSaveStationParams, onBack,
+  onSave, onSaveExtra, onSavePartNumberTags, onSaveStationParams, onSaveLoadNumbers, onSaveLoadNumberType, onBack,
 }) {
   // ── User-added custom columns ───────────────────────────────────────────
   // Local editable drafts, seeded once from the saved props (same pattern as
@@ -63,6 +83,15 @@ export default function StationColumnConfigPage({
   // and the existing read-only rows below in one shot.
   const [cols, setCols]   = useState(() => extraCols);
   const [addrs, setAddrs] = useState(() => extraAddrs);
+
+  // ── Load No Tag — editable here too now (on request), same underlying
+  // userCfg.stationLoadNumbers StationNamesConfigPage.jsx's own "LOAD
+  // NUMBER" column edits — a value typed on either page shows up on the
+  // other, same shared-editing shape as the parameter-kind columns below.
+  const [loadNoDraft, setLoadNoDraft] = useState(() => stationLoadNumbers);
+  const setLoadNoCell = (stationId, value) =>
+    setLoadNoDraft(prev => ({ ...prev, [stationId]: value }));
+  const [loadNoType, setLoadNoType] = useState(() => loadNumberType);
 
   // ── Parameter-kind columns (Actual Temperature / PH / Current / …) ─────
   // These are NOT user-created here — a kind only shows up as a column once
@@ -87,6 +116,47 @@ export default function StationColumnConfigPage({
 
   const setParamCell = (stationId, kind, value) => {
     setParamsDraft(prev => setStationParamAddress(prev, stationId, kind, value));
+  };
+  // One common type for the whole column (on request — not per-station),
+  // same shared-type-in-the-header shape as Load No Tag / custom columns.
+  // Only touches stations that already have an entry for this kind — never
+  // creates a blank entry on a station that doesn't use this parameter.
+  const getParamColumnType = kind => {
+    for (const row of rows) {
+      const entry = findStationParamEntry(paramsDraft, String(row.stationNo), kind)?.entry;
+      if (entry) return entry.type || 'float32';
+    }
+    return 'float32';
+  };
+  const setParamColumnType = (kind, type) => {
+    setParamsDraft(prev => {
+      let next = prev;
+      rows.forEach(row => {
+        const stationId = String(row.stationNo);
+        if (findStationParamEntry(next, stationId, kind)) {
+          next = setStationParamType(next, stationId, kind, type);
+        }
+      });
+      return next;
+    });
+  };
+  // Removes this parameter kind's entry from EVERY station (on request —
+  // used to be fixed/undeletable from this page since the entry's real
+  // home is STATION INFO — NAME CONFIGURATION's "+ Add Parameter" list;
+  // this deletes it there too, same as removing it station-by-station on
+  // that page would, just in one shot). Once no station has an entry left,
+  // getStationParamKinds drops the kind and the column disappears on its
+  // own — this also drops it from `order` immediately so the column
+  // doesn't linger with no backing data until the next render.
+  const removeParamColumn = (kind, colId) => {
+    setParamsDraft(prev => {
+      const next = {};
+      Object.entries(prev).forEach(([stationId, entries]) => {
+        next[stationId] = (entries || []).filter(e => e.label !== kind);
+      });
+      return next;
+    });
+    setOrder(prev => prev.filter(id => id !== colId));
   };
 
   const [addingCol, setAddingCol]   = useState(false);
@@ -181,6 +251,16 @@ export default function StationColumnConfigPage({
       });
       return;
     }
+    if (colId === 'loadNo') {
+      setLoadNoDraft(prev => {
+        const next = { ...prev };
+        rows.forEach((row, i) => {
+          next[String(row.stationNo)] = `${prefix}${String(base + i).padStart(width, '0')}`;
+        });
+        return next;
+      });
+      return;
+    }
     setAddrs(prev => {
       const next = { ...prev };
       rows.forEach((row, i) => {
@@ -201,17 +281,18 @@ export default function StationColumnConfigPage({
         stationNo: id,
         label: tankTags[String(id)]?.label || `Tank ${id}`,
         // This is a CONFIGURATION page, so it shows the configured PLC
-        // address/tag itself (set on StationNamesConfigPage.jsx's "LOAD
-        // NUMBER" column) — not a live reading. The live VALUE belongs on
-        // the actual StationWise Info page (StationInfoPage.jsx), which
-        // reads the live tag instead.
-        loadNoTag: stationLoadNumbers[String(id)] || '',
+        // address/tag itself — same underlying userCfg.stationLoadNumbers
+        // StationNamesConfigPage.jsx's own "LOAD NUMBER" column edits, now
+        // also editable right here (see loadNoDraft above). The live VALUE
+        // still belongs on the actual StationWise Info page
+        // (StationInfoPage.jsx), which reads the live tag instead.
+        loadNoTag: loadNoDraft[String(id)] || '',
         enabled: true,
         dataType: 'STRING',
         tagName: '',
         address: '',
       }))
-  ), [tankTags, stationLoadNumbers]);
+  ), [tankTags, loadNoDraft]);
 
   const thBase = (w, align = 'center') => ({
     width: w, minWidth: w, padding: '8px 8px', fontSize: 9, fontWeight: 700,
@@ -259,10 +340,42 @@ export default function StationColumnConfigPage({
     }
     if (colId === 'loadNo') {
       return (
-        <th key={colId} style={thBase(110)}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-            <span>LOAD NO TAG</span><MoveButtons colId={colId} />
+        <th key={colId} style={{ ...thBase(130), textAlign: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 4 }}>
+            <MoveButtons colId={colId} /><span style={{ whiteSpace: 'nowrap' }}>LOAD NO TAG</span>
           </div>
+          <select
+            value={loadNoType}
+            onChange={e => setLoadNoType(e.target.value)}
+            title="Data type — one shared type for every station's Load Number tag"
+            style={{
+              width: '100%', boxSizing: 'border-box', marginBottom: 4,
+              background: T.inputBg, color: T.inputText,
+              border: `1.5px solid ${T.border}`, borderRadius: 4,
+              padding: '3px 4px', fontSize: 9.5, fontFamily: 'inherit', outline: 'none',
+              fontWeight: 500, cursor: 'pointer',
+            }}
+          >
+            {TAG_DATA_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+          <input
+            value={colStarts[colId] || ''}
+            onChange={e => setColStarts(prev => ({ ...prev, [colId]: e.target.value }))}
+            onBlur={() => fillColumnFromStart(colId)}
+            placeholder="Start addr, e.g. D500"
+            style={{
+              width: '100%', boxSizing: 'border-box',
+              background: T.inputBg, color: T.inputText,
+              border: `1.5px solid ${T.border}`, borderRadius: 4,
+              padding: '4px 6px', fontSize: 11, fontFamily: 'monospace', outline: 'none',
+              fontWeight: 400, letterSpacing: 0,
+            }}
+          />
+          {colErrors[colId] && (
+            <div style={{ fontSize: 8, color: T.red, fontWeight: 600, marginTop: 2, whiteSpace: 'normal' }}>
+              {colErrors[colId]}
+            </div>
+          )}
         </th>
       );
     }
@@ -277,10 +390,11 @@ export default function StationColumnConfigPage({
     }
     const paramKind = paramColIdToKind[colId];
     if (paramKind) {
-      // Sourced from STATION INFO — NAME CONFIGURATION, not addable/
-      // removable here — no × button, since there's nothing to delete
-      // from this page's point of view (the entry itself still lives on
-      // that page; this is just another place to edit its address).
+      // Sourced from STATION INFO — NAME CONFIGURATION, but removable from
+      // here too (on request) — the × below deletes this kind's entry from
+      // EVERY station (removeParamColumn), same as deleting it station-by-
+      // station on that page would. New/default projects still get it
+      // auto-added back the moment "+ Add Parameter" is used there again.
       return (
         <th key={colId} style={{
           width: 150, minWidth: 150, padding: '6px 8px', fontSize: 9, fontWeight: 700,
@@ -291,10 +405,28 @@ export default function StationColumnConfigPage({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 4 }}>
             <MoveButtons colId={colId} />
             <span style={{ whiteSpace: 'nowrap' }}>{paramKind.toUpperCase()}</span>
+            <button onClick={() => removeParamColumn(paramKind, colId)} title="Remove this parameter from every station" style={{
+              border: 'none', background: 'transparent', color: T.red,
+              fontWeight: 900, cursor: 'pointer', fontSize: 12, padding: 0, lineHeight: 1,
+            }}>×</button>
           </div>
           <div style={{ fontSize: 8, fontWeight: 500, color: T.textDim, letterSpacing: 0.5, marginBottom: 4 }}>
             from Name Configuration
           </div>
+          <select
+            value={getParamColumnType(paramKind)}
+            onChange={e => setParamColumnType(paramKind, e.target.value)}
+            title="Data type — one shared type for every station's address in this column"
+            style={{
+              width: '100%', boxSizing: 'border-box', marginBottom: 4,
+              background: T.inputBg, color: T.inputText,
+              border: `1.5px solid ${T.border}`, borderRadius: 4,
+              padding: '3px 4px', fontSize: 9.5, fontFamily: 'inherit', outline: 'none',
+              fontWeight: 400, cursor: 'pointer',
+            }}
+          >
+            {TAG_DATA_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
           <input
             value={colStarts[colId] || ''}
             onChange={e => setColStarts(prev => ({ ...prev, [colId]: e.target.value }))}
@@ -385,13 +517,21 @@ export default function StationColumnConfigPage({
       );
     }
     if (colId === 'loadNo') {
-      const hasTag = !!row.loadNoTag;
       return (
-        <td key={colId} style={{
-          ...TD, padding: '6px 10px', fontSize: 12, textAlign: 'center', fontFamily: 'monospace',
-          color: hasTag ? T.textWh : T.textDim, fontWeight: hasTag ? 700 : 400,
-        }}>
-          {hasTag ? row.loadNoTag : 'Not configured'}
+        <td key={colId} style={{ ...TD, padding: '5px 8px', textAlign: 'center' }}>
+          <input
+            value={loadNoDraft[stationId] || ''}
+            onChange={e => setLoadNoCell(stationId, e.target.value)}
+            placeholder="e.g. D500"
+            style={{
+              width: '100%', boxSizing: 'border-box',
+              background: T.inputBg, color: T.inputText,
+              border: `1.5px solid ${T.border}`, borderRadius: 4,
+              padding: '5px 9px', fontSize: 12, fontFamily: 'monospace', outline: 'none',
+            }}
+            onFocus={e => e.target.style.borderColor = T.teal}
+            onBlur={e  => e.target.style.borderColor = T.border}
+          />
         </td>
       );
     }
@@ -646,7 +786,7 @@ export default function StationColumnConfigPage({
           color: T.textLt, cursor: 'pointer', borderRadius: 6, fontFamily: 'inherit',
         }}>← Back to Config</button>
 
-        <button onClick={() => { onSave(rows); onSaveExtra?.(cols, addrs, order); onSavePartNumberTags?.(pnTags); onSaveStationParams?.(paramsDraft); }} style={{
+        <button onClick={() => { onSave(rows); onSaveExtra?.(cols, addrs, order); onSavePartNumberTags?.(pnTags); onSaveStationParams?.(paramsDraft); onSaveLoadNumbers?.(loadNoDraft); onSaveLoadNumberType?.(loadNoType); }} style={{
           padding: '10px 32px', fontSize: 13, fontWeight: 700,
           background: T.teal, border: 'none', color: '#FFFFFF',
           cursor: 'pointer', borderRadius: 6, fontFamily: 'inherit',

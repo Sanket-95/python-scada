@@ -34,7 +34,7 @@ import {
   loadPageSelectionFromServer, pruneToCatalog, isPageEnabled,
 } from '../config/pageSelection';
 import { isRunningInsideExe } from '../config/runtimeInfo';
-import { getTankTags, getWagonTags, getStationParams, getStationLoadNumbers, getStationExtraCols, getStationExtraValues, getStationColumnOrder, getWagonPartNumberTags, getStationParamKinds, paramKindColId, getDipTrays, getWagonsByLine } from '../config/tagConfig';
+import { getTankTags, getWagonTags, getStationParams, getStationLoadNumbers, getStationLoadNumberType, getStationExtraCols, getStationExtraValues, getStationColumnOrder, getWagonPartNumberTags, getStationParamKinds, paramKindColId, getDipTrays, getWagonsByLine } from '../config/tagConfig';
 import barralImg from '../../barral.png';
 import {
   loadUserConfig, saveUserConfig, buildSimConfig,
@@ -245,6 +245,35 @@ function getTankColor(tankTags, id, idx) {
   const custom = tankTags[String(id)]?.color;
   if (custom) return { fill: custom, emissive: darkenHex(custom) };
   return TANK_PALETTE[idx % TANK_PALETTE.length];
+}
+
+// Live Actual Temperature reading for a tank, read from the same
+// stationParamValues map the hover tooltip already uses — null when no
+// temperature parameter is configured/live yet for this tank.
+function getTankTemp(stationParamValues, id) {
+  const entry = (stationParamValues[id] || []).find(p => p.label === 'Actual Temperature');
+  if (!entry) return null;
+  const num = Number(entry.value);
+  return Number.isFinite(num) ? num : null;
+}
+
+// Out-of-range alert color for a tank's live temperature against its
+// configured LOWER/HIGHER TEMP RANGE (Mimic Page Config) — null whenever
+// there's nothing to show: no range configured, no live temperature yet, the
+// value sits within range (normal getTankColor fill applies), or the tank's
+// own BELOW/ABOVE TEMP RANGE color is blank. When non-null, the tank's fill
+// should blink this color instead of sitting at its normal chem color (see
+// TankFillMesh).
+function getTankAlertColor(tankTags, stationParamValues, id) {
+  const tag = tankTags[String(id)] || {};
+  const lower  = tag.lowerTempRange  !== '' && tag.lowerTempRange  != null ? Number(tag.lowerTempRange)  : null;
+  const higher = tag.higherTempRange !== '' && tag.higherTempRange != null ? Number(tag.higherTempRange) : null;
+  if (lower == null && higher == null) return null;
+  const temp = getTankTemp(stationParamValues, id);
+  if (temp == null) return null;
+  if (lower  != null && temp < lower)  return tag.belowRangeColor || null;
+  if (higher != null && temp > higher) return tag.aboveRangeColor || null;
+  return null;
 }
 
 // ── Barrel (reusable) ─────────────────────────────────────────────────────────
@@ -519,6 +548,45 @@ function tankFillGeometry(st, loadType) {
   return { chemH, chemY, loadItemY };
 }
 
+// Chemical fill mesh shared by a solo Tank3D and a TankGroup3D chamber —
+// identical geometry/material in both, now also handling the out-of-range
+// blink: when `alertColor` is set (see getTankAlertColor), the fill pulses
+// between its normal chem color and the configured alert color via a direct
+// material mutation in useFrame (same ref-driven pattern RotatingGroup uses)
+// instead of a React re-render every frame. With no alertColor it just holds
+// the plain chem color/emissive, same as before this feature existed.
+const BLINK_HZ = 2.2; // pulses/sec — fast enough to read as an alarm, not lazy
+function TankFillMesh({ width, chemH, chemY, depth, chem, alertColor, emissiveIntensity }) {
+  const matRef = useRef();
+  const baseColor    = useMemo(() => new Color(chem.fill), [chem.fill]);
+  const baseEmissive = useMemo(() => new Color(chem.emissive), [chem.emissive]);
+  const alert         = useMemo(() => (alertColor ? new Color(alertColor) : null), [alertColor]);
+
+  useFrame(({ clock }) => {
+    const mat = matRef.current;
+    if (!mat) return;
+    if (alert) {
+      const t = (Math.sin(clock.elapsedTime * BLINK_HZ * Math.PI * 2) + 1) / 2;
+      mat.color.copy(baseColor).lerp(alert, t);
+      mat.emissive.copy(baseEmissive).lerp(alert, t);
+      mat.emissiveIntensity = emissiveIntensity + t * 0.5;
+    } else {
+      mat.color.copy(baseColor);
+      mat.emissive.copy(baseEmissive);
+      mat.emissiveIntensity = emissiveIntensity;
+    }
+  });
+
+  return (
+    <mesh position={[0, chemY, 0]}>
+      <boxGeometry args={[width, chemH, depth]} />
+      <meshStandardMaterial ref={matRef} color={chem.fill} transparent opacity={0.58}
+        roughness={0.05} depthWrite={false}
+        emissive={chem.emissive} emissiveIntensity={emissiveIntensity} />
+    </mesh>
+  );
+}
+
 // Continuously spins its children — used for the load item inside a tank
 // and the load a wagon carries, so they read as distinct, moving objects
 // rather than a static prop sitting in the scene. axis='y' (default, used
@@ -541,6 +609,7 @@ function RotatingGroup({ speed = 0.8, axis = 'y', children, ...props }) {
 const Tank3D = memo(function Tank3D({ st, z, loadType = 'barrel', idx = 0, tankW = D.tankW, tankTags = {}, stationParamValues = {}, onHover }) {
   const x    = mapX(st.x);
   const chem = getTankColor(tankTags, st.id, idx);
+  const alertColor = getTankAlertColor(tankTags, stationParamValues, st.id);
   const { chemH, chemY, loadItemY } = tankFillGeometry(st, loadType);
 
   const hw = tankW / 2, hh = D.tankH / 2, hd = D.tankD / 2;
@@ -588,12 +657,8 @@ const Tank3D = memo(function Tank3D({ st, z, loadType = 'barrel', idx = 0, tankW
       </mesh>
 
       {/* Chemical fill — more saturated so it reads against dark floor */}
-      <mesh position={[0, chemY, 0]}>
-        <boxGeometry args={[tankW - 0.08, chemH, D.tankD - 0.08]} />
-        <meshStandardMaterial color={chem.fill} transparent opacity={0.58}
-          roughness={0.05} depthWrite={false}
-          emissive={chem.emissive} emissiveIntensity={0.30} />
-      </mesh>
+      <TankFillMesh width={tankW - 0.08} chemH={chemH} chemY={chemY} depth={D.tankD - 0.08}
+        chem={chem} alertColor={alertColor} emissiveIntensity={0.30} />
 
       {/* Load item inside tank — type matches the line's load type, scaled
           up so it still reads clearly from a distance through the wall, and
@@ -661,7 +726,7 @@ const Tank3D = memo(function Tank3D({ st, z, loadType = 'barrel', idx = 0, tankW
   a.z            === b.z            &&
   a.loadType     === b.loadType     &&
   a.idx          === b.idx          &&
-  a.tankTags[a.st.id]?.label === b.tankTags[b.st.id]?.label &&
+  a.tankTags[a.st.id] === b.tankTags[b.st.id] && // covers label/color/tempRange/alertColor fields
   a.stationParamValues?.[a.st.id] === b.stationParamValues?.[b.st.id]
 );
 
@@ -718,6 +783,7 @@ function TankGroup3D({ stations, z, loadType = 'barrel', tankW = D.tankW, tankTa
         const localX = xs[i] - cx;
         const { chemH, chemY, loadItemY } = tankFillGeometry(st, loadType);
         const chem = getTankColor(tankTags, st.id, i);
+        const alertColor = getTankAlertColor(tankTags, stationParamValues, st.id);
         const tooltipName = tankTags[st.id]?.label || st.label;
         const tooltipLines = [tooltipName, ...(stationParamValues[st.id] || []).map(p => `${p.label}: ${p.value}${p.unit ? ' ' + p.unit : ''}`)];
         const worldX = cx + localX;
@@ -732,12 +798,8 @@ function TankGroup3D({ stations, z, loadType = 'barrel', tankW = D.tankW, tankTa
               <boxGeometry args={[chamberW, D.tankH, D.tankD]} />
               <meshBasicMaterial transparent opacity={0} depthWrite={false} />
             </mesh>
-            <mesh position={[0, chemY, 0]}>
-              <boxGeometry args={[chamberW - 0.06, chemH, D.tankD - 0.08]} />
-              <meshStandardMaterial color={chem.fill} transparent opacity={0.58}
-                roughness={0.05} depthWrite={false}
-                emissive={chem.emissive} emissiveIntensity={st.isActive ? 0.55 : 0.30} />
-            </mesh>
+            <TankFillMesh width={chamberW - 0.06} chemH={chemH} chemY={chemY} depth={D.tankD - 0.08}
+              chem={chem} alertColor={alertColor} emissiveIntensity={st.isActive ? 0.55 : 0.30} />
             {st.hasLoad && (
               <RotatingGroup position={[0, loadItemY, 0]} scale={[1.4, 1.4, 1.4]}
                 axis={loadType === 'barrel' ? 'z' : 'y'} speed={loadType === 'rack' ? 0 : 0.8}>
@@ -2021,6 +2083,7 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
   const stationParams = useMemo(() => getStationParams(userCfg), [userCfg]);
   const stationParamLabels = useMemo(() => userCfg.stationParamLabels || {}, [userCfg]);
   const stationLoadNumbers = useMemo(() => getStationLoadNumbers(userCfg), [userCfg]);
+  const stationLoadNumberType = useMemo(() => getStationLoadNumberType(userCfg), [userCfg]);
   const stationExtraCols  = useMemo(() => getStationExtraCols(userCfg), [userCfg]);
   const stationExtraAddrs = useMemo(() => getStationExtraValues(userCfg), [userCfg]);
   const stationColumnOrder = useMemo(() => getStationColumnOrder(userCfg), [userCfg]);
@@ -2060,6 +2123,25 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
 
   const handleSaveSettingsFieldTypes = newSettingsFieldTypes => {
     const newCfg = { ...userCfgRef.current, settingsFieldTypes: newSettingsFieldTypes };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
+  // Rectifier Settings' own dynamic column list — on request, "varies from
+  // plant to plant" so (unlike every other Settings screen, whose columns
+  // are a fixed, hardcoded set) this one lets the column set itself be
+  // configured: [{id, label, kind: 'input'|'radio'|'push', ...}]. Each
+  // column's own PER-STATION address still goes through the exact same
+  // settingsFieldAddresses/settingsFieldTypes (pageId 'rectifier', fieldId =
+  // column id) every other Settings screen's per-station fields use — only
+  // the column DEFINITIONS themselves (label/kind/write-value/radio options)
+  // are new, kept here as their own userCfg key.
+  const rectifierColumns = useMemo(() => userCfg.rectifierColumns || [], [userCfg]);
+
+  const handleSaveRectifierColumns = newRectifierColumns => {
+    const newCfg = { ...userCfgRef.current, rectifierColumns: newRectifierColumns };
     userCfgRef.current = newCfg;
     saveUserConfig(newCfg);
     saveUserConfigToFile(newCfg);
@@ -2265,6 +2347,17 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
     setUserCfg(newCfg);
   };
 
+  // From Station Info Column Config's LOAD NO TAG column header — one data
+  // type shared by every station's Load Number tag (used to be hardcoded
+  // "int16" in plc_publisher.py; see getStationLoadNumberType).
+  const handleSaveStationLoadNumberType = newType => {
+    const newCfg = { ...userCfgRef.current, stationLoadNumberType: newType };
+    userCfgRef.current = newCfg;
+    saveUserConfig(newCfg);
+    saveUserConfigToFile(newCfg);
+    setUserCfg(newCfg);
+  };
+
   const { wagons, stations, setWagonTarget, snapWagonToTank, setWagonLoadFlag, setWagonMode, setStationHasLoad } = useWagonSimulation(simCfg);
   const { tags: grpcTags, connected: grpcConnected } = useTagSocket();
 
@@ -2361,8 +2454,26 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
       const entry = { label: 'Load Number', unit: '', value: live.value };
       out[stationId] = out[stationId] ? [...out[stationId], entry] : [entry];
     });
+    // TEST-ONLY — while the "▶ SIMULATION" button is on, force a synthetic
+    // Actual Temperature reading above/below range on a few tanks that
+    // actually have both a configured range AND an alert color (Mimic Page
+    // Config's LOWER/HIGHER TEMP RANGE + BELOW/ABOVE TEMP RANGE columns), so
+    // the blink (getTankAlertColor) can be eyeballed without a live PLC.
+    // Never touches a tank with no range/color configured — there'd be
+    // nothing to show anyway. Alternates low/high across the configured
+    // candidates so both alert colors can be checked at once.
+    if (simTestOn) {
+      Object.entries(tankTags)
+        .filter(([, t]) => t.lowerTempRange !== '' && t.higherTempRange !== '' && (t.belowRangeColor || t.aboveRangeColor))
+        .forEach(([id, t], i) => {
+          const lower = Number(t.lowerTempRange), higher = Number(t.higherTempRange);
+          const value = (i % 2 === 0 ? lower - 5 : higher + 5).toFixed(2);
+          const entry = { label: 'Actual Temperature', unit: '°C', value };
+          out[id] = [...(out[id] || []).filter(p => p.label !== 'Actual Temperature'), entry];
+        });
+    }
     return out;
-  }, [stationParams, stationLoadNumbers, grpcTags]);
+  }, [stationParams, stationLoadNumbers, grpcTags, simTestOn, tankTags]);
 
   // Live Load Number value per station, keyed by station id — same tag
   // (STATION_<id>_LOADNUM) as stationParamValues above, but as a plain
@@ -2696,7 +2807,13 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
             <TankTagsPage
               userCfg={userCfg}
               tankTags={tankTags}
+              stationParams={stationParams}
               onSave={handleSaveTags}
+              onSaveStationParams={handleSaveStationParams}
+              stationLoadNumbers={stationLoadNumbers}
+              loadNumberType={stationLoadNumberType}
+              onSaveLoadNumbers={handleSaveStationLoadNumbers}
+              onSaveLoadNumberType={handleSaveStationLoadNumberType}
               onBack={() => setView('config')}
             />
           )}
@@ -2784,6 +2901,7 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
               colConfig={stationColCfg}
               tankTags={tankTags}
               stationLoadNumbers={stationLoadNumbers}
+              loadNumberType={stationLoadNumberType}
               extraCols={stationExtraCols}
               extraAddrs={stationExtraAddrs}
               columnOrder={stationColumnOrder}
@@ -2794,6 +2912,8 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
               onSaveExtra={handleSaveStationExtra}
               onSavePartNumberTags={handleSaveWagonPartNumberTags}
               onSaveStationParams={handleSaveStationParams}
+              onSaveLoadNumbers={handleSaveStationLoadNumbers}
+              onSaveLoadNumberType={handleSaveStationLoadNumberType}
               onBack={() => setView('config')}
             />
           )}
@@ -2803,12 +2923,10 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
               stationCount={stations.length}
               stationParams={stationParams}
               stationParamLabels={stationParamLabels}
-              stationLoadNumbers={stationLoadNumbers}
               tankTags={tankTags}
               onSave={handleSaveStationNames}
               onSaveParams={handleSaveStationParams}
               onSaveParamLabels={handleSaveStationParamLabels}
-              onSaveLoadNumbers={handleSaveStationLoadNumbers}
               onBack={() => setView('config')}
             />
           )}
@@ -2823,7 +2941,20 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
                 // Configured stations (same ids/order the simulation is built from),
                 // not the simulation's own state — settings pages stay off mock data.
                 stations: simCfg.tracks.flatMap(t => t.stations),
-                stationNames: buildNamesArray(stationNames, simCfg.tracks.reduce((n, t) => n + t.stations.length, 0)),
+                // Station identity comes from Mimic Page Configuration's own
+                // label for each tank, same as everywhere else in the app
+                // (Tank3D's tooltip, StationInfoPage.jsx) — this used to
+                // read only the legacy userCfg.stationNames/DEFAULT_STATION_
+                // NAMES array, which doesn't track Mimic Page Config at all,
+                // so a Settings screen (Temperature, Alarm Time, …) kept
+                // showing a stale/default name even after a tank was
+                // renamed there. tankTags[id]?.label is now tried first;
+                // the legacy array/defaults remain only as the very last
+                // fallback for a tank with no label set yet.
+                stationNames: simCfg.tracks.flatMap(t => t.stations).map((st, i) =>
+                  tankTags[String(st.id)]?.label
+                  || buildNamesArray(stationNames, simCfg.tracks.reduce((n, t) => n + t.stations.length, 0))[i]
+                ),
                 // Configured wagons, flattened across every line — Alarm
                 // Time's per-wagon columns use this instead of a hardcoded
                 // wagon count/list.
@@ -2846,6 +2977,10 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
                 onSaveSettingsFieldAddresses: handleSaveSettingsFieldAddresses,
                 settingsFieldTypes,
                 onSaveSettingsFieldTypes: handleSaveSettingsFieldTypes,
+                // Rectifier Settings' own dynamic column definitions — see
+                // the handleSaveRectifierColumns comment above.
+                rectifierColumns,
+                onSaveRectifierColumns: handleSaveRectifierColumns,
               }}
             />
           )}

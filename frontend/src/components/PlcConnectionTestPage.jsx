@@ -388,6 +388,13 @@ export default function PlcConnectionTestPage({ onBack }) {
                   </Field>
                 )}
               </div>
+              {hasPort && (
+                <div style={{ width: 160 }}>
+                  <Field label="WRITE PORT" note="Optional — only if writes time out on the main port">
+                    <TextField type="number" value={cfg.writePort} onChange={v => update({ writePort: v })} placeholder="same as Port" />
+                  </Field>
+                </div>
+              )}
             </div>
           </div>
 

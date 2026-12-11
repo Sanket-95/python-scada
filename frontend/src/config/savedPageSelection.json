@@ -3,7 +3,7 @@
   "nav:2d": false,
   "nav:settings": false,
   "nav:station-info": true,
-  "nav:tags": false,
+  "nav:tags": true,
   "nav:config": false,
   "nav:tags-config": false,
   "nav:wagon-tags": false,
@@ -24,5 +24,9 @@
   "nav:db-test": false,
   "nav:part-master-config": false,
   "nav:trend-config": false,
-  "nav:datalogger-config": true
+  "nav:datalogger-config": true,
+  "nav:next-load-entry": false,
+  "nav:trend": false,
+  "nav:next-load-config": false,
+  "nav:dip-tray-config": false
 }

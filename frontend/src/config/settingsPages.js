@@ -22,6 +22,7 @@
 // calls this with no selection, so it keeps showing every enabled page.
 
 import TemperatureSettingsPage from '../components/TemperatureSettingsPage'
+import RectifierSettingsPage from '../components/RectifierSettingsPage'
 import AlarmTimeSettingsPage from '../components/AlarmTimeSettingsPage'
 import SprayPumpPage from '../components/SprayPumpPage'
 import DripTrayBypassPage from '../components/DripTrayBypassPage'
@@ -44,6 +45,7 @@ export const SETTINGS_SECTIONS = [
     title: 'SET POINTS',
     pages: [
       { id: 'temperature',       label: 'Temperature',                             enabled: true, component: TemperatureSettingsPage },
+      { id: 'rectifier',         label: 'Rectifier',                               enabled: true, component: RectifierSettingsPage },
       { id: 'alarm-time',        label: 'Alarm Time',                              enabled: true, title: 'Alarm Time Setting', component: AlarmTimeSettingsPage },
       { id: 'spray-pump',        label: 'Spray Pump',                              enabled: true, component: SprayPumpPage },
       { id: 'drip-tray-bypass',  label: 'Drip Tray Bypass and Settable Drip Time', enabled: true, component: DripTrayBypassPage },

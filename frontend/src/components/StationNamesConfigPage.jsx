@@ -1,6 +1,7 @@
 import { useState, useMemo, Fragment } from 'react';
 import { TAG_DATA_TYPES } from '../config/tagConfig';
 import StationParamsImportModal from './StationParamsImportModal';
+import { downloadSampleExcelTemplate } from '../utils/excelSample';
 
 // ── Default names — the plant's station list, in station order ───────────────
 // Stations beyond this list fall back to "Station N" (see buildNamesArray).
@@ -45,9 +46,18 @@ function newParamEntry() {
   return { label: PARAM_KINDS[0], address: '', type: 'float32', unit: '' };
 }
 
+// Sample file for StationParamsImportModal.jsx's "Station #" + per-kind
+// Address/Type/Unit 3-column-group wide format — one example row, filled in
+// for just Actual Temperature, leaving every other kind's group blank the
+// same way a real sheet would for a station that only has that one param.
+const SAMPLE_HEADERS = ['Station #', 'Group', ...PARAM_KINDS.flatMap(k => [`${k} Address`, `${k} Type`, `${k} Unit`])];
+const SAMPLE_ROWS = [
+  ['1', '', 'D200', 'int16', '°C', '', '', '', '', '', '', '', '', '', '', '', ''],
+];
+
 export default function StationNamesConfigPage({
-  stationNames, stationCount, stationParams, stationParamLabels, stationLoadNumbers, tankTags = {},
-  onSave, onSaveParams, onSaveParamLabels, onSaveLoadNumbers, onBack,
+  stationNames, stationCount, stationParams, stationParamLabels, tankTags = {},
+  onSave, onSaveParams, onSaveParamLabels, onBack,
 }) {
   // Station identity now comes entirely from Mimic Page Configuration's own
   // label for each tank — this page doesn't edit names anymore, it just
@@ -78,34 +88,6 @@ export default function StationNamesConfigPage({
     [id]: p[id].map((entry, i) => (i === idx ? { ...entry, [field]: val } : entry)),
   }));
   const setParamLabel = (id, val) => setParamLabelDraft(p => ({ ...p, [id]: val }));
-
-  // loadNumberDraft — one dedicated address per station (always int16),
-  // separate from the flexible parameter list.
-  const [loadNumberDraft, setLoadNumberDraft] = useState(() => ({ ...(stationLoadNumbers || {}) }));
-  const setLoadNumber = (id, val) => setLoadNumberDraft(p => ({ ...p, [id]: val }));
-
-  // Array fill: given a start address like "D500", auto-fills every
-  // station's Load Number sequentially (station 1 -> D500, station 2 ->
-  // D501, ...), preserving zero-padding if the start address has any.
-  // Manual edits after this still work normally — it's a one-shot generator.
-  const [arrayStart, setArrayStart] = useState('');
-  const [arrayError, setArrayError] = useState('');
-  const fillLoadNumberArray = () => {
-    const m = arrayStart.trim().match(/^([A-Za-z]+)(\d+)$/);
-    if (!m) {
-      setArrayError('Start address must be letters followed by a number, e.g. D500');
-      return;
-    }
-    setArrayError('');
-    const [, prefix, digits] = m;
-    const width = digits.length;
-    const base = parseInt(digits, 10);
-    const next = {};
-    for (let i = 0; i < stationCount; i++) {
-      next[String(i + 1)] = `${prefix}${String(base + i).padStart(width, '0')}`;
-    }
-    setLoadNumberDraft(next);
-  };
 
   const [showImport, setShowImport] = useState(false);
   const [importedCount, setImportedCount] = useState(null);
@@ -155,6 +137,10 @@ export default function StationNamesConfigPage({
             </div>
             <div style={{ fontSize: 18, fontWeight: 700, color: T.textWh, marginTop: 2 }}>
               Station name (from Mimic Page Configuration) and optional live parameters
+            </div>
+            <div style={{ fontSize: 10.5, color: T.textDim, marginTop: 3 }}>
+              Tip: Temperature/Rectifier/PH are usually turned on from Mimic Page Configuration's own checkboxes now —
+              "+ Add Parameter" below is still here for anything unusual (e.g. a 2nd entry of the same kind).
             </div>
           </div>
         </div>
@@ -208,34 +194,14 @@ export default function StationNamesConfigPage({
           padding: '7px 16px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
           background: T.cardBg, border: `1.5px solid ${T.teal}`, color: T.tealBr, borderRadius: 6,
         }}>📤 Import Parameters from Excel</button>
-      </div>
-
-      {/* ── Load Number array fill ── */}
-      <div style={{
-        background: '#F4F5FA', borderBottom: `1px solid ${T.border}`,
-        padding: '10px 28px', flexShrink: 0,
-        display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-      }}>
-        <span style={{ fontSize: 11, fontWeight: 700, color: T.tealBr, letterSpacing: 1 }}>LOAD NUMBER ARRAY FILL</span>
-        <input
-          value={arrayStart}
-          onChange={e => setArrayStart(e.target.value)}
-          placeholder="Start address, e.g. D500"
+        <button
+          onClick={() => downloadSampleExcelTemplate('station-parameters-sample.xlsx', SAMPLE_HEADERS, SAMPLE_ROWS)}
+          title="Download a sample Excel file with the expected columns"
           style={{
-            width: 160, boxSizing: 'border-box',
-            background: T.inputBg, color: T.inputText,
-            border: `1.5px solid ${T.border}`, borderRadius: 4,
-            padding: '6px 9px', fontSize: 12, fontFamily: 'monospace', outline: 'none',
+            padding: '7px 16px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+            background: T.cardBg, border: `1.5px solid ${T.border}`, color: T.textLt, borderRadius: 6,
           }}
-        />
-        <button onClick={fillLoadNumberArray} style={{
-          padding: '7px 16px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-          background: T.teal, border: 'none', color: '#FFFFFF', borderRadius: 6,
-        }}>+ Auto-fill all {stationCount} stations</button>
-        {arrayError && <span style={{ fontSize: 11, color: T.danger, fontWeight: 600 }}>{arrayError}</span>}
-        <span style={{ fontSize: 10.5, color: T.textDim }}>
-          e.g. start D500 → station 1 = D500, station 2 = D501, … — edit any row's address afterward if needed.
-        </span>
+        >⬇ Sample Format</button>
       </div>
 
       {importedCount !== null && (
@@ -256,7 +222,7 @@ export default function StationNamesConfigPage({
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead style={{ position: 'sticky', top: 0, zIndex: 5 }}>
             <tr>
-              {[['#', 52], ['STATION NAME', null], ['LOAD NUMBER', 150], ['PARAMETER LABEL', 200], ['PARAMETERS', 150]].map(([h, w]) => (
+              {[['#', 52], ['STATION NAME', null], ['PARAMETER LABEL', 200], ['PARAMETERS', 150]].map(([h, w]) => (
                 <th key={h} style={{
                   width: w ?? undefined, padding: '8px 12px', fontSize: 9, fontWeight: 700,
                   color: T.tealBr, letterSpacing: 1.2, background: T.cardHdr,
@@ -299,26 +265,6 @@ export default function StationNamesConfigPage({
                     {stationName}
                   </td>
 
-                  {/* Load Number — one dedicated int16 tag per station, auto-fillable above */}
-                  <td style={{
-                    padding: '5px 10px', width: 150,
-                    borderBottom: `1px solid ${T.border}44`, borderRight: `1px solid ${T.border}44`,
-                  }}>
-                    <input
-                      value={loadNumberDraft[stationId] || ''}
-                      onChange={e => setLoadNumber(stationId, e.target.value)}
-                      placeholder="e.g. D500"
-                      style={{
-                        width: '100%', boxSizing: 'border-box',
-                        background: T.inputBg, color: T.inputText,
-                        border: `1.5px solid ${T.border}`, borderRadius: 4,
-                        padding: '5px 9px', fontSize: 12, fontFamily: 'monospace', outline: 'none',
-                      }}
-                      onFocus={e => e.target.style.borderColor = T.teal}
-                      onBlur={e  => e.target.style.borderColor = T.border}
-                    />
-                  </td>
-
                   {/* Parameter label — editable per-station tag, e.g. "Zone A",
                       separate from each parameter entry's own kind dropdown */}
                   <td style={{
@@ -358,7 +304,7 @@ export default function StationNamesConfigPage({
 
                 {isOpen && (
                   <tr style={{ background: rowBg }}>
-                    <td colSpan={5} style={{ padding: '10px 16px 16px 60px', borderBottom: `2px solid ${T.teal}44` }}>
+                    <td colSpan={4} style={{ padding: '10px 16px 16px 60px', borderBottom: `2px solid ${T.teal}44` }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                         {params.length === 0 && (
                           <div style={{ fontSize: 11, color: T.textDim, fontStyle: 'italic' }}>
@@ -432,9 +378,8 @@ export default function StationNamesConfigPage({
       }}>
         <strong style={{ color: T.tealBr }}>Station name:</strong> now comes from Mimic Page Configuration's own label
         for each tank — set it there, not here.{' '}
-        <strong style={{ color: T.tealBr }}>Load Number:</strong> one dedicated int16 tag per station — type a start
-        address above and click Auto-fill to assign every station sequentially, or edit any row's address by hand
-        afterward. Read continuously and shown on that tank's hover tooltip.{' '}
+        <strong style={{ color: T.tealBr }}>Load Number:</strong> also moved to Mimic Page Configuration (the column
+        right after LOAD AT STATION) — set it there now.{' '}
         <strong style={{ color: T.tealBr }}>Parameter label:</strong> an optional free-text tag for the whole
         station's parameter set (e.g. "Zone A"), separate from each entry's own kind.{' '}
         <strong style={{ color: T.tealBr }}>Parameters:</strong> click a station's parameter badge to add optional
@@ -465,7 +410,6 @@ export default function StationNamesConfigPage({
             // accumulate empty arrays for every station that never uses this.
             onSaveParams?.(Object.fromEntries(Object.entries(paramsDraft).filter(([, v]) => v?.length)));
             onSaveParamLabels?.(Object.fromEntries(Object.entries(paramLabelDraft).filter(([, v]) => v?.trim())));
-            onSaveLoadNumbers?.(Object.fromEntries(Object.entries(loadNumberDraft).filter(([, v]) => v?.trim())));
           }}
           style={{
             padding: '10px 32px', fontSize: 13, fontWeight: 700,

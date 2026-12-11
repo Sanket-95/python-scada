@@ -23,7 +23,8 @@ frontend already expects, so the frontend needs no changes:
   GET/POST /api/trend-config         saved Trend kind<->table/column mapping
   GET/POST /api/datalogger-config    saved Data Logger target table names (step 1 only, see GET_PUT_DATALOGGING.md)
   GET/POST /api/next-load-config     saved Next Load Entry Current Density rows (name + PLC address/type/range)
-  POST /api/next-load-config/download-to-plc   writes each row's calculated current to its PLC address (the only PLC WRITE in this app) — all-or-nothing, gated on address + current range being configured and the value falling inside it
+  POST /api/next-load-config/download-to-plc   writes each row's calculated current to its PLC address — all-or-nothing, gated on address + current range being configured and the value falling inside it
+  POST /api/settings-field/write     writes ONE value to a Settings sub-screen's configured per-station address (e.g. Temperature's Low/High Set Point, deployed-exe only) — the second PLC WRITE in this app, same one-shot-connection shape as the one above
   GET  /api/trend/{id}/tail          default/"jump to live" read: the last N rows
   GET  /api/trend/{id}/range         windowed, optimised chart data (pan/zoom to the past)
   GET  /api/trend/{id}/latest        incremental tail read (Live polling)
@@ -259,6 +260,16 @@ class PlcTestRequest(BaseModel):
     brand: Literal["siemens", "omron", "mitsubishi"]
     ip: str
     port: Optional[int] = None
+    # Optional SEPARATE port for one-shot write connections (Next Load
+    # Config's Download-To-PLC, Settings field writes) — on request, after
+    # a live test showed writes timing out on the read port (4999) while
+    # reads on that same port kept working fine the whole time: this
+    # specific FX5U's Open Setting only tolerates ONE active connection at a
+    # time, and plc_publisher.py's poll loop never lets go of its one
+    # connection on `port`. Falls back to `port` when unset — see
+    # _write_plc_client below. Configured on PLC Connection Test alongside
+    # the main port.
+    writePort: Optional[int] = None
     # Siemens (S7)
     rack: Optional[int] = None
     slot: Optional[int] = None
@@ -269,6 +280,17 @@ class PlcTestRequest(BaseModel):
     # Mitsubishi (SLMP / MC)
     plcType: Optional[str] = None
     commType: Optional[str] = None
+
+
+def _write_plc_client(plc_cfg: dict):
+    """One-shot connection for a PLC WRITE (never plc_publisher's own held
+    read connection) — uses `writePort` instead of `port` when one is
+    configured, since this PLC's Open Setting on the read port can't also
+    serve a second, simultaneous write connection (see writePort above)."""
+    write_cfg = dict(plc_cfg)
+    if plc_cfg.get("writePort"):
+        write_cfg["port"] = plc_cfg["writePort"]
+    return _plc_client(PlcTestRequest(**write_cfg))
 
 
 def _plc_client(cfg: PlcTestRequest):
@@ -896,8 +918,9 @@ async def next_load_config_save(request: Request):
 
 
 # ── Next Load Entry — Download To PLC ───────────────────────────────────────
-# The FIRST real PLC WRITE in this app — every other feature only ever reads
-# the PLC. Writes each submitted row's already-calculated current to that
+# The FIRST real PLC WRITE in this app (see settings_field_write below for
+# the second) — every other feature only ever reads the PLC. Writes each
+# submitted row's already-calculated current to that
 # row's configured address, but ONLY when every submitted row is fully
 # configured (address + both range bounds) AND its value actually falls
 # inside [rangeLow, rangeHigh] — on request ("if there is no tag configure
@@ -947,7 +970,7 @@ async def next_load_download_to_plc(request: Request):
     if not isinstance(plc_cfg, dict) or not (plc_cfg.get("ip") or "").strip():
         raise HTTPException(status_code=400, detail="No PLC connection configured — set one up on PLC Connection Test first.")
 
-    client = _plc_client(PlcTestRequest(**plc_cfg))
+    client = _write_plc_client(plc_cfg)
     written, failed = [], []
     try:
         if not client.connect():
@@ -971,6 +994,78 @@ async def next_load_download_to_plc(request: Request):
         # the rest of this app's PLC/DB write paths.
         raise HTTPException(status_code=502, detail=f"Wrote {len(written)} of {len(to_write)}. Failed: " + " ".join(failed))
     return {"ok": True, "written": written}
+
+
+# ── Settings sub-screen field write (e.g. Temperature's Low/High Set
+# Point) ─────────────────────────────────────────────────────────────────
+# The SECOND real PLC write in this app, same one-shot-connection shape as
+# download-to-plc above — generic over (pageId, fieldId, stationId) since
+# settingsFieldAddresses/settingsFieldTypes already are (tagConfig.js's
+# getSettingsFieldAddress/getSettingsFieldType), so this covers any future
+# Settings sub-screen's per-station address field the same way, not just
+# Temperature's. On request: a deployed exe's Temperature screen lets an
+# operator edit the Low/High Set Point LIVE VALUE (not the address — that's
+# a one-time dev-time setup step, unchanged) and write it straight to the
+# already-configured PLC address. The address/type must already be
+# configured (set up in the dev app before building) — this endpoint never
+# creates one, it only writes to what's already there.
+class SettingsFieldWriteRequest(BaseModel):
+    pageId: str
+    fieldId: str
+    stationId: str
+    value: float
+
+
+@app.post("/api/settings-field/write")
+async def settings_field_write(body: SettingsFieldWriteRequest):
+    # Every attempt — success or failure — also goes to plc_publisher's own
+    # logs/plc_log_<date>.txt (same file the connectivity/read heartbeat
+    # already writes to, on request, after a live test showed reads
+    # succeeding but a Set Point write failing with no durable record of
+    # why). Logged here rather than a separate file so a write attempt lines
+    # up on the same timeline as the read activity around it — exactly what
+    # you need to tell "PLC dropped the connection" apart from "this address
+    # specifically rejected the write".
+    tag = f"page={body.pageId} field={body.fieldId} station={body.stationId} value={body.value}"
+
+    cfg = config_store.load_json("savedUserConfig.json") or {}
+    addr_map = ((cfg.get("settingsFieldAddresses") or {}).get(body.pageId) or {}).get(body.fieldId) or {}
+    address = str(addr_map.get(body.stationId) or "").strip()
+    if not address:
+        plc_publisher.log(f"SETTINGS WRITE FAILED — {tag} — no PLC address configured for this field")
+        raise HTTPException(status_code=400, detail="No PLC address configured for this field yet — set it up in the dev app first.")
+    data_type = ((cfg.get("settingsFieldTypes") or {}).get(body.pageId) or {}).get(body.fieldId) or "int16"
+
+    plc_cfg = config_store.load_json("savedPlcConfig.json")
+    if not isinstance(plc_cfg, dict) or not (plc_cfg.get("ip") or "").strip():
+        plc_publisher.log(f"SETTINGS WRITE FAILED — {tag} addr={address} — no PLC connection configured")
+        raise HTTPException(status_code=400, detail="No PLC connection configured — set one up on PLC Connection Test first.")
+
+    write_port = plc_cfg.get("writePort") or plc_cfg.get("port")
+    plc_publisher.log(f"SETTINGS WRITE attempt — {tag} addr={address} type={data_type} "
+                       f"-> {plc_cfg.get('brand')} {plc_cfg.get('ip')}:{write_port}")
+    client = _write_plc_client(plc_cfg)
+    try:
+        try:
+            connected = client.connect()
+        except Exception as e:
+            plc_publisher.log(f"SETTINGS WRITE FAILED — {tag} addr={address} — connect error: {type(e).__name__}: {e}")
+            raise HTTPException(status_code=502, detail=f"Could not connect to the PLC: {type(e).__name__}: {e}")
+        if not connected:
+            plc_publisher.log(f"SETTINGS WRITE FAILED — {tag} addr={address} — connect() returned False")
+            raise HTTPException(status_code=502, detail="Could not connect to the PLC.")
+        try:
+            client.write_tag(address, body.value, data_type)
+        except Exception as e:
+            plc_publisher.log(f"SETTINGS WRITE FAILED — {tag} addr={address} — write error: {type(e).__name__}: {e}")
+            raise HTTPException(status_code=502, detail=f"Write failed: {type(e).__name__}: {e}")
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
+    plc_publisher.log(f"SETTINGS WRITE OK — {tag} addr={address}")
+    return {"ok": True, "address": address, "value": body.value}
 
 
 def _trend_cfg_or_404(trend_id: str, require_enabled: bool = True) -> dict:

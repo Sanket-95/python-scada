@@ -412,19 +412,34 @@ def _load_tag_store_definitions(dl_cfg: dict, db_cfg: dict) -> tuple[dict, dict]
 _held_client = None
 _held_cfg_key = None
 
+# On request — testing over AnyDesk with nobody watching the console live,
+# this log's only entries used to be FAILURES (connect returned False, a
+# read raised). Silence looked identical whether everything was working or
+# the worker had quietly died hours ago; there was no line anywhere saying
+# connectivity or tag reads were actually succeeding. _last_connect_logged_key
+# logs "PLC connected OK" once per NEW connection (reset in _drop_held_client
+# so a genuine reconnect logs again, not spammed every 0.5s tick while the
+# same connection stays held); HEARTBEAT_INTERVAL_S logs a periodic "tag read
+# OK" line the same way, so a quick skim of today's log file answers both
+# "did it ever connect" and "is it still reading" without watching it live.
+_last_connect_logged_key = None
+HEARTBEAT_INTERVAL_S = 60
+_last_heartbeat_at = 0.0
+
 
 def _drop_held_client() -> None:
-    global _held_client, _held_cfg_key
+    global _held_client, _held_cfg_key, _last_connect_logged_key
     if _held_client is not None:
         try:
             _held_client.close()
         except Exception:
             pass
     _held_client, _held_cfg_key = None, None
+    _last_connect_logged_key = None
 
 
 def _get_client(plc_cfg: dict):
-    global _held_client, _held_cfg_key
+    global _held_client, _held_cfg_key, _last_connect_logged_key
     key = plc_publisher._cfg_key(plc_cfg)
     if _held_client is not None and _held_cfg_key == key:
         return _held_client
@@ -433,10 +448,42 @@ def _get_client(plc_cfg: dict):
     if client is None:
         return None
     if not client.connect():
-        log("PLC connect() returned False")
+        log(f"PLC connect FAILED — connect() returned False "
+            f"({plc_cfg.get('brand')} {plc_cfg.get('ip')}:{plc_cfg.get('port')})")
         return None
     _held_client, _held_cfg_key = client, key
+    if _last_connect_logged_key != key:
+        log(f"PLC connected OK — {plc_cfg.get('brand')} {plc_cfg.get('ip')}:{plc_cfg.get('port')}")
+        _last_connect_logged_key = key
     return client
+
+
+def _log_read_heartbeat(tag_count: int, wagon_count: int) -> None:
+    """Periodic positive confirmation that tag reads are actually
+    succeeding — logs immediately on the first successful read (module-level
+    _last_heartbeat_at starts at 0.0) and then at most once every
+    HEARTBEAT_INTERVAL_S, never every 0.5s tick."""
+    global _last_heartbeat_at
+    now = time.monotonic()
+    if now - _last_heartbeat_at < HEARTBEAT_INTERVAL_S:
+        return
+    _last_heartbeat_at = now
+    log(f"tag read OK — {tag_count} tag(s) across {wagon_count} wagon(s)")
+
+
+_no_tags_logged = False
+
+
+def _log_no_tags_once() -> None:
+    """Connectivity can be fine while there's nothing to read at all — no
+    Wagon Tag Store table AND no userCfg.wagonPartNumberTags configured.
+    Logged once (not every tick) so this doesn't get silently mistaken for
+    "still working, just quiet" when skimming the log."""
+    global _no_tags_logged
+    if _no_tags_logged:
+        return
+    _no_tags_logged = True
+    log("no wagon tags configured (Wagon Tag Store and wagonPartNumberTags both empty) — nothing to read")
 
 
 def _read_batch(client, tags: list[tuple[str, str, str]]) -> dict:
@@ -684,6 +731,7 @@ def _poll_once(dl_cfg: dict, saved_cfg: dict, plc_cfg: dict, db_cfg: dict) -> No
             return plc_publisher.wagon_part_source_tag_name(wid, field)
 
     if not tags:
+        _log_no_tags_once()
         return
     try:
         values = _read_batch(client, tags)
@@ -691,6 +739,7 @@ def _poll_once(dl_cfg: dict, saved_cfg: dict, plc_cfg: dict, db_cfg: dict) -> No
         log(f"PLC read failed this tick: {type(e).__name__}: {e} — reconnecting next tick")
         _drop_held_client()
         return
+    _log_read_heartbeat(len(tags), len(wagon_ids))
 
     for wagon_id in wagon_ids:
         raw = {field: values.get(_tag_name(wagon_id, field)) for field in REQUIRED_FIELDS + OPTIONAL_FIELDS}

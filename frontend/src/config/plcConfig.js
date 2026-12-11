@@ -10,6 +10,12 @@ const KEY = 'scada_plc_config_v1'
 export function defaultPlcConfig() {
   return {
     brand: 'siemens', ip: '', port: 102,
+    // Optional SEPARATE port for one-shot PLC writes (Next Load Config's
+    // Download-To-PLC, Settings field writes) — blank means "same as Port".
+    // Needed on PLCs whose main port's connection (held continuously by the
+    // live tag poller) can't also serve a second, simultaneous write
+    // connection — see backend main.py's _write_plc_client.
+    writePort: '',
     rack: 0, slot: 0,
     destNode: '0.0.0', srcNode: '0.127.0', timeout: 2,
     plcType: 'Q', commType: 'binary',

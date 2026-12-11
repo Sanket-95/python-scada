@@ -32,6 +32,10 @@ backend. On every tick it:
 """
 
 import asyncio
+import datetime as dt
+import sys
+import time
+from pathlib import Path
 
 import config_store
 from plc_clients.mitsubishi_client import MitsubishiClient
@@ -56,6 +60,69 @@ except ImportError as _db_import_err:
 
 POLL_INTERVAL_S = 0.5  # was 1.5 — the one real source of tag-change latency
 
+# ── Default connectivity/monitoring log — ALWAYS on, not behind DEBUG_LOG
+# and not behind Data Logger Config being enabled (datalogger.py's own
+# logs/log_*.txt only exists when that separate opt-in worker is running).
+# On request, after a client-site deployment where the PLC wasn't actually
+# connected: app start, console-visible, confirmed fine over AnyDesk — but
+# there was nothing durable to check afterward, and no DEFAULT log at all if
+# nobody happened to be watching the console live. This is that default:
+# written by THIS module specifically because it's the one piece that always
+# runs in every deployment (unlike the optional Data Logger worker), to its
+# own logs/plc_log_<date>.txt (kept separate from datalogger.py's own log
+# file — two different processes/concerns, each still simple to find in the
+# same logs/ folder). Same daily-file + console + retention-purge shape as
+# datalogger.py's log(), independently implemented since these are two
+# separate processes that can't share Python module state.
+_LOG_RETENTION_DAYS = 10
+
+
+def _log_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def _log_path(day: dt.date) -> Path:
+    d = _log_base_dir() / "logs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"plc_log_{day.isoformat()}.txt"
+
+
+def log(msg: str) -> None:
+    line = f"{dt.datetime.now().isoformat(sep=' ', timespec='seconds')}  {msg}"
+    print(f"[PLC-LOG] {line}", flush=True)
+    try:
+        with open(_log_path(dt.date.today()), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass  # logging itself must never take down polling
+
+
+def _purge_old_logs() -> None:
+    cutoff = dt.date.today() - dt.timedelta(days=_LOG_RETENTION_DAYS)
+    d = _log_base_dir() / "logs"
+    if not d.is_dir():
+        return
+    for f in d.glob("plc_log_*.txt"):
+        try:
+            day = dt.date.fromisoformat(f.stem[len("plc_log_"):])
+            if day < cutoff:
+                f.unlink()
+        except Exception:
+            pass
+
+
+# Logged once per new connection (reset on drop/reconnect) / once per "no
+# PLC configured"/"no tags configured" state / at most once a minute for a
+# successful read — never every 0.5s tick, or the file would be unusable
+# within hours. Mirrors the exact same gating shape added to datalogger.py.
+_last_connect_logged_key = None
+_HEARTBEAT_INTERVAL_S = 60
+_last_heartbeat_at = 0.0
+_no_plc_logged = False
+_no_tags_logged = False
+
 # Held across ticks so the connection is reused instead of reconnected every
 # poll — see the module docstring. _cfg_key lets a PLC Connection Test page
 # edit force a fresh connection with the new settings on the very next poll.
@@ -69,17 +136,18 @@ def _cfg_key(cfg: dict):
 
 
 def _drop_held_client():
-    global _held_client, _held_cfg_key
+    global _held_client, _held_cfg_key, _last_connect_logged_key
     if _held_client is not None:
         try:
             _held_client.close()
         except Exception:
             pass
     _held_client, _held_cfg_key = None, None
+    _last_connect_logged_key = None
 
 
 def _get_client(plc_cfg: dict):
-    global _held_client, _held_cfg_key
+    global _held_client, _held_cfg_key, _last_connect_logged_key
     key = _cfg_key(plc_cfg)
     if _held_client is not None and _held_cfg_key == key:
         return _held_client
@@ -88,10 +156,13 @@ def _get_client(plc_cfg: dict):
     if client is None:
         return None
     if not client.connect():
-        if DEBUG_LOG:
-            print("[PLC] connect() returned False — PLC did not confirm connection", flush=True)
+        log(f"PLC connect FAILED — connect() returned False "
+            f"({plc_cfg.get('brand')} {plc_cfg.get('ip')}:{plc_cfg.get('port')})")
         return None
     _held_client, _held_cfg_key = client, key
+    if _last_connect_logged_key != key:
+        log(f"PLC connected OK — {plc_cfg.get('brand')} {plc_cfg.get('ip')}:{plc_cfg.get('port')}")
+        _last_connect_logged_key = key
     return client
 
 
@@ -194,13 +265,18 @@ def station_load_number_tag_name(station_id) -> str:
 
 
 def _load_number_tags(saved_cfg: dict) -> list[tuple[str, str, str]]:
-    """[(tagName, plcAddress, "int16"), ...] for every station's configured
-    Load Number address — always int16, not user-selectable."""
+    """[(tagName, plcAddress, dataType), ...] for every station's configured
+    Load Number address. Data type used to be hardcoded "int16" — now a
+    single user-selectable type shared by every station (Station Info
+    Column Config page's LOAD NO TAG column header), stored in
+    userCfg.stationLoadNumberType; "int16" remains the default for any
+    config saved before that field existed."""
+    data_type = saved_cfg.get("stationLoadNumberType") or "int16"
     out = []
     for station_id, address in (saved_cfg.get("stationLoadNumbers") or {}).items():
         addr = (address or "").strip()
         if addr:
-            out.append((station_load_number_tag_name(station_id), addr, "int16"))
+            out.append((station_load_number_tag_name(station_id), addr, data_type))
     return out
 
 
@@ -411,11 +487,29 @@ def _resolve_wagon_part_numbers(saved_cfg: dict, store: TagStore, values_by_name
 DEBUG_LOG = True
 
 
+def _log_read_heartbeat(tag_count: int) -> None:
+    """Periodic positive confirmation that tag reads are actually
+    succeeding — logs immediately on the first successful read of this
+    process's lifetime, then at most once every _HEARTBEAT_INTERVAL_S,
+    never every 0.5s tick."""
+    global _last_heartbeat_at
+    now = time.monotonic()
+    if now - _last_heartbeat_at < _HEARTBEAT_INTERVAL_S:
+        return
+    _last_heartbeat_at = now
+    log(f"tag read OK — {tag_count} tag(s)")
+
+
 def _poll_once(store: TagStore) -> None:
+    global _no_plc_logged, _no_tags_logged
     plc_cfg = config_store.load_json("savedPlcConfig.json")
     if not plc_cfg or not (plc_cfg.get("ip") or "").strip():
         _drop_held_client()  # config cleared — don't keep a stale connection around
+        if not _no_plc_logged:
+            _no_plc_logged = True
+            log("no PLC connection configured yet — set one up on PLC Connection Test")
         return
+    _no_plc_logged = False
     user_cfg = config_store.load_json("savedUserConfig.json") or {}
     tags = (_addressed_tags(user_cfg, "tankTags", "bool")
             + _addressed_tags(user_cfg, "wagonTags", "int16")
@@ -428,20 +522,24 @@ def _poll_once(store: TagStore) -> None:
             + _settings_field_tags(user_cfg)
             + _wagon_part_number_source_tags(user_cfg))
     if not tags:
+        if not _no_tags_logged:
+            _no_tags_logged = True
+            log("PLC configured but no tag has a PLC address set yet — nothing to read")
         return
+    _no_tags_logged = False
 
+    port = plc_cfg.get("port") or (5002 if plc_cfg.get("brand") == "mitsubishi" else None)
     try:
         client = _get_client(plc_cfg)
     except Exception as e:
-        if DEBUG_LOG:
-            print(f"[PLC] connect failed: {type(e).__name__}: {e}", flush=True)
+        log(f"PLC connect failed: {type(e).__name__}: {e} "
+            f"(configured: {plc_cfg.get('brand')} {plc_cfg.get('ip')}:{port})")
         _drop_held_client()
         return
     if client is None:
         return
 
     if DEBUG_LOG:
-        port = plc_cfg.get("port") or (5002 if plc_cfg.get("brand") == "mitsubishi" else None)
         print(f"[PLC] polling {plc_cfg.get('ip')}:{port} ({plc_cfg.get('brand')}) — {len(tags)} tag(s)", flush=True)
 
     batch = []
@@ -475,17 +573,20 @@ def _poll_once(store: TagStore) -> None:
         if batch:
             store.set_many(batch)
         _resolve_wagon_part_numbers(user_cfg, store, {name: val for name, val, _unit in batch})
+        _log_read_heartbeat(len(tags))
     except Exception as e:
         # Could be one bad address or the connection itself going bad — can't
         # tell which from here, so drop the held connection either way and
         # let the next tick reconnect cleanly rather than keep reading on a
         # socket that may already be dead.
-        if DEBUG_LOG:
-            print(f"[PLC] read failed this tick: {type(e).__name__}: {e} — reconnecting next tick", flush=True)
+        log(f"PLC read failed this tick: {type(e).__name__}: {e} — reconnecting next tick "
+            f"(configured: {plc_cfg.get('brand')} {plc_cfg.get('ip')}:{port})")
         _drop_held_client()
 
 
 async def run(store: TagStore) -> None:
+    _purge_old_logs()
+    log("=== App started — PLC publisher running ===")
     while True:
         # snap7 / fins / pymcprotocol are all synchronous network I/O — run
         # off the event loop so a slow/unreachable PLC doesn't stall the

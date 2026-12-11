@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 
-const WS_URL = 'ws://localhost:50054/';
+// window.location.hostname, not a hardcoded 'localhost' — a browser on
+// another LAN machine has its own localhost, which has no TagServer on it;
+// this must resolve to whatever host the page itself was loaded from.
+const WS_URL = `ws://${window.location.hostname}:50054/`;
 
 export function useTagSocket() {
   const [tags, setTags]           = useState({});  // { name: { name, value, unit, timestamp } }

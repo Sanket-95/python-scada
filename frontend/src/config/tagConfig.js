@@ -51,6 +51,13 @@ function defaultTag(id) {
     color:   '', // chemical/liquid color shown in the 3D view — blank
                  // keeps the existing cycling palette (TANK_PALETTE in
                  // WagonScada3D.jsx); set here to override just this tank
+    lowerTempRange:  '', // acceptable temperature range for this tank —
+    higherTempRange: '', // plain config values, same optional-blank
+                         // convention as every other field here
+    belowRangeColor: '', // 3D-view alert/blink color when live Actual
+    aboveRangeColor: '', // Temperature falls outside the range above —
+                         // blank means no blink (see getTankAlertColor,
+                         // WagonScada3D.jsx)
   };
 }
 
@@ -140,6 +147,53 @@ export function getStationParams(userCfg) {
 // column — see getStationParamKinds / findStationParamEntry below.
 export const PARAM_KINDS = ['Actual Temperature', 'Actual Current', 'Calculated Current', 'Set Current', 'Actual PH'];
 
+// Master entity definition (on request) — every plant has up to 3 possible
+// per-tank entities: Temperature, Rectifier, PH. Mimic Page Configuration's
+// 3 checkboxes (TankTagsPage.jsx, one per entity, before LOWER TEMP RANGE)
+// are now the primary way to say "this tank has X" — checking one just
+// adds/removes that entity's PARAM_KINDS entry/entries in userCfg.stationParams
+// for that tank, the exact same data STATION INFO — NAME CONFIGURATION's
+// "+ Add Parameter" dropdown edits (kept as a fallback for anything unusual,
+// e.g. a 2nd Actual Temperature entry on one station). Every downstream
+// consumer (Temperature Settings screen, Column Config's param-kind columns,
+// Station Info, hover tooltips — all via getStationParamKinds/
+// findStationParamEntry) already keys off whether a stationParams entry
+// exists, so nothing downstream needed to change — only how an entry gets
+// created/removed did. RECTIFIER bundles all 3 current kinds together (on
+// request) — checking it adds all 3, unchecking removes all 3; a tank is
+// only shown as "has Rectifier" when all 3 are present.
+export const MASTER_ENTITIES = [
+  { id: 'temperature', label: 'TEMPERATURE', kinds: ['Actual Temperature'] },
+  { id: 'rectifier',   label: 'RECTIFIER',   kinds: ['Actual Current', 'Calculated Current', 'Set Current'] },
+  { id: 'ph',          label: 'PH',          kinds: ['Actual PH'] },
+];
+
+// True only when EVERY one of this entity's kinds already has an entry for
+// this station — for RECTIFIER's 3-kind bundle, a station with only 1 or 2
+// of the 3 present (e.g. added individually via the old "+ Add Parameter"
+// dropdown) reads as NOT having the entity yet; checking it tops up
+// whichever of the 3 are still missing.
+export function stationHasEntity(stationParams, stationId, entity) {
+  const entries = (stationParams || {})[stationId] || [];
+  return entity.kinds.every(kind => entries.some(e => e.label === kind));
+}
+
+// Adds (checked=true) or removes (checked=false) every one of this entity's
+// kinds for one station — additive/non-destructive toward kinds outside
+// this entity, and toward an already-present kind (never duplicated).
+export function setStationEntity(stationParams, stationId, entity, checked) {
+  const entries = ((stationParams || {})[stationId] || []).slice();
+  entity.kinds.forEach(kind => {
+    const idx = entries.findIndex(e => e.label === kind);
+    if (checked) {
+      if (idx === -1) entries.push({ label: kind, address: '', type: 'float32', unit: kind === 'Actual Temperature' ? '°C' : '' });
+    } else if (idx !== -1) {
+      entries.splice(idx, 1);
+    }
+  });
+  return { ...stationParams, [stationId]: entries };
+}
+
 // Slug used as this kind's column id on the Column Config / StationWise
 // Info pages — stable across renames of the display label since it's
 // derived from the fixed PARAM_KINDS string, not user-typed text.
@@ -203,11 +257,19 @@ export function setStationParamType(stationParams, stationId, kind, type) {
 }
 
 // ── Station Load Number tag ───────────────────────────────────────────────────
-// One dedicated PLC address per station (always int16, not user-selectable),
-// separate from the flexible stationParams list. Source of truth:
-// userCfg.stationLoadNumbers, keyed by station id (string) -> address string.
+// One dedicated PLC address per station, separate from the flexible
+// stationParams list. Source of truth: userCfg.stationLoadNumbers, keyed by
+// station id (string) -> address string. Its data type used to be a fixed
+// "always int16" — now a single selectable type shared by every station's
+// Load Number tag (same one-type-per-column shape as Station Info Column
+// Config's own "+ Add Column"s, not per-station), stored separately in
+// userCfg.stationLoadNumberType; see station_load_number_tag_name/
+// _load_number_tags in plc_publisher.py, which reads this same field.
 export function getStationLoadNumbers(userCfg) {
   return userCfg.stationLoadNumbers || {};
+}
+export function getStationLoadNumberType(userCfg) {
+  return userCfg.stationLoadNumberType || 'int16';
 }
 
 // ── Station Column Config's user-added custom columns ────────────────────────

@@ -34,6 +34,7 @@
 import { useEffect, useState } from 'react';
 import PartMasterImportModal from './PartMasterImportModal';
 import { DEFAULT_PART_MASTER_FIELDS, toPayload, friendlyMessage } from '../config/partMaster';
+import { downloadSampleExcelTemplate } from '../utils/excelSample';
 
 const T = {
   pageBg: '#F0F2F6', panelBg: '#FFFFFF', cardBg: '#F4F5FA', cardHdr: '#E8EBF4',
@@ -435,6 +436,14 @@ export default function PartMasterPage({ onNavigateToNextLoadEntry, onNavigateTo
             <div style={{ display: 'flex', gap: 12, padding: '8px 14px', border: `1.5px solid ${T.border}`, borderRadius: 8 }}>
               <PanelButton label="Add New" small onClick={() => setShowAdd(true)} />
               <PanelButton label="Import Excel" small onClick={() => setShowImport(true)} />
+              <PanelButton
+                label="Sample Format" small
+                onClick={() => downloadSampleExcelTemplate(
+                  'part-master-sample.xlsx',
+                  [keyField.label, ...valueFields.map(f => f.label)],
+                  [[`${keyField.label}-001`, ...valueFields.map(() => '')]],
+                )}
+              />
               <PanelButton label="Update" small onClick={onUpdate} disabled={!row} />
               <PanelButton label="Delete" small onClick={onDelete} disabled={!row} />
             </div>

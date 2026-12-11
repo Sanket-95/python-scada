@@ -1,10 +1,11 @@
 import { useState, useRef } from 'react';
 import * as XLSX from 'xlsx';
-import { getTankIdsByLine, TAG_DATA_TYPES } from '../config/tagConfig';
+import { getTankIdsByLine, TAG_DATA_TYPES, MASTER_ENTITIES } from '../config/tagConfig';
 
-// Bulk-import tank tags from an uploaded Excel file. Expected columns: Tag
-// Name, Label, PLC Address, Type, Line Number — but headers can be named
-// anything; the user maps whichever uploaded column means what via the
+// Bulk-import tank tags from an uploaded Excel file — covers every column on
+// Mimic Page Configuration now (on request, "as per page structure"), not
+// just the original tag-name/label/address/type/line set. Headers can be
+// named anything; the user maps whichever uploaded column means what via the
 // dropdowns below (with a best-effort auto-guess to start from).
 //
 // Row -> tank assignment: there's no explicit tank-number column, so rows
@@ -20,15 +21,56 @@ const T = {
 };
 const FONT = "'Segoe UI', system-ui, monospace";
 
+// Same order as the page's own columns, left to right.
 const FIELDS = [
-  { id: 'name',    label: 'Tag Name',    guess: ['tag name', 'tagname', 'name'] },
-  { id: 'label',   label: 'Label',       guess: ['label', 'station name', 'display name'] },
-  { id: 'address', label: 'PLC Address', guess: ['plc address', 'address', 'plc addr'] },
-  { id: 'type',    label: 'Type',        guess: ['type', 'data type', 'datatype'] },
-  { id: 'line',    label: 'Line Number', guess: ['line number', 'line no', 'line', 'line#', 'line #'] },
+  { id: 'name',            label: 'Tag Name',           guess: ['tag name', 'tagname', 'name'] },
+  { id: 'label',           label: 'Label',               guess: ['label', 'station name', 'display name'] },
+  { id: 'color',           label: 'Color',                guess: ['color', 'tank color'] },
+  { id: 'address',         label: 'Load At Station',      guess: ['load at station', 'plc address', 'address', 'plc addr'] },
+  { id: 'type',            label: 'Type',                 guess: ['type', 'data type', 'datatype'] },
+  { id: 'loadNumber',      label: 'Load Number',          guess: ['load number', 'load no', 'loadnum'] },
+  { id: 'temperature',     label: 'Temperature',          guess: ['temperature'] },
+  { id: 'rectifier',       label: 'Rectifier',            guess: ['rectifier'] },
+  { id: 'ph',              label: 'PH',                   guess: ['ph'] },
+  { id: 'actualTempAddr',    label: 'Actual Temp Address',    guess: ['actual temp address', 'actual temperature address'] },
+  { id: 'actualTempType',    label: 'Actual Temp Type',       guess: ['actual temp type', 'actual temperature type'] },
+  { id: 'actualCurrentAddr', label: 'Actual Current Address', guess: ['actual current address'] },
+  { id: 'actualCurrentType', label: 'Actual Current Type',    guess: ['actual current type'] },
+  { id: 'actualPhAddr',      label: 'Actual PH Address',      guess: ['actual ph address'] },
+  { id: 'actualPhType',      label: 'Actual PH Type',         guess: ['actual ph type'] },
+  { id: 'lowerTempRange',  label: 'Lower Temp Range',     guess: ['lower temp range', 'lower temp'] },
+  { id: 'belowRangeColor', label: 'Below Temp Range',     guess: ['below temp range', 'below range color'] },
+  { id: 'higherTempRange', label: 'Higher Temp Range',    guess: ['higher temp range', 'higher temp'] },
+  { id: 'aboveRangeColor', label: 'Above Temp Range',     guess: ['above temp range', 'above range color'] },
+  { id: 'line',            label: 'Line Number',          guess: ['line number', 'line no', 'line', 'line#', 'line #'] },
 ];
 
 const VALID_TYPES = new Set(TAG_DATA_TYPES.map(t => t.id));
+
+// The 3 kinds the new "⚙ Configure" box on Mimic Page Configuration
+// provisions (TankTagsPage.jsx's ParamAddressModal) — importing an address
+// or type for one of these also checks that entity's main-grid checkbox
+// (entityPatch below), same as using that box by hand would require.
+const PARAM_FIELD_MAP = [
+  { entityId: 'temperature', kind: 'Actual Temperature', addrField: 'actualTempAddr',    typeField: 'actualTempType' },
+  { entityId: 'rectifier',   kind: 'Actual Current',      addrField: 'actualCurrentAddr', typeField: 'actualCurrentType' },
+  { entityId: 'ph',          kind: 'Actual PH',            addrField: 'actualPhAddr',      typeField: 'actualPhType' },
+];
+
+// Lenient — accepts yes/true/1/y (any case) as checked, anything else
+// (including blank) as not. A blank MAPPED cell still counts as an explicit
+// "no" here — see the entry-building note below for why a blank column
+// (unmapped) is treated differently (left unchanged, not unchecked).
+function parseBool(v) {
+  return ['yes', 'true', '1', 'y', 'checked', 'on'].includes(String(v ?? '').trim().toLowerCase());
+}
+
+// Accepts a bare 6-hex-digit color ("1565C0") as well as a proper "#1565C0"
+// — Excel/CSV round-tripping often drops a leading "#".
+function normalizeColor(v) {
+  const s = String(v ?? '').trim();
+  return /^[0-9A-Fa-f]{6}$/.test(s) ? `#${s}` : s;
+}
 
 function guessColumn(headers, guesses) {
   const lower = headers.map(h => String(h ?? '').trim().toLowerCase());
@@ -58,7 +100,7 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState([]);
   const [rows, setRows] = useState([]); // array of raw row arrays (no header)
-  const [mapping, setMapping] = useState({ name: null, label: null, address: null, type: null, line: null });
+  const [mapping, setMapping] = useState(Object.fromEntries(FIELDS.map(f => [f.id, null])));
   const [error, setError] = useState('');
   const fileInputRef = useRef(null);
 
@@ -82,13 +124,7 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
       const nonEmptyRows = dataRows.filter(r => r.some(c => String(c ?? '').trim() !== ''));
       setHeaders(cleanHeaders);
       setRows(nonEmptyRows);
-      setMapping({
-        name:    guessColumn(cleanHeaders, FIELDS[0].guess),
-        label:   guessColumn(cleanHeaders, FIELDS[1].guess),
-        address: guessColumn(cleanHeaders, FIELDS[2].guess),
-        type:    guessColumn(cleanHeaders, FIELDS[3].guess),
-        line:    guessColumn(cleanHeaders, FIELDS[4].guess),
-      });
+      setMapping(Object.fromEntries(FIELDS.map(f => [f.id, guessColumn(cleanHeaders, f.guess)])));
       setStep('map');
     } catch (err) {
       setError(`Could not read that file: ${err.message}`);
@@ -98,7 +134,12 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
 
   const setMap = (field, value) => setMapping(m => ({ ...m, [field]: value === '' ? null : Number(value) }));
 
-  // Build the tank-id patch from the current mapping, plus any warnings.
+  // Build the tank-id patches from the current mapping, plus any warnings.
+  // Three separate patches come out, since the page's columns land in three
+  // different state slices: tankPatch -> tankTags (name/label/color/
+  // address/type/temp-range fields), loadNumberPatch -> stationLoadNumbers,
+  // entityPatch -> stationParams (Temperature/Rectifier/PH, via
+  // setStationEntity — see TankTagsPage.jsx's applyImport).
   const build = () => {
     const tankIdsByLine = getTankIdsByLine(userCfg); // [ [ids for line 0], [ids for line 1], ... ]
     const lineIdToTankIds = {};
@@ -112,11 +153,16 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
       const lineRaw = mapping.line != null ? r[mapping.line] : null;
       const lineId = lineRaw != null ? String(Number(lineRaw)).trim() : null;
       if (!lineId || !lineIdToTankIds[lineId]) { unmatchedLineRows++; return; }
+      const cell = id => mapping[id] != null ? String(r[mapping[id]] ?? '').trim() : '';
       const entry = {
-        name:    mapping.name    != null ? String(r[mapping.name]    ?? '').trim() : '',
-        label:   mapping.label   != null ? String(r[mapping.label]   ?? '').trim() : '',
-        address: mapping.address != null ? String(r[mapping.address] ?? '').trim() : '',
-        type:    mapping.type    != null ? String(r[mapping.type]    ?? '').trim().toLowerCase() : '',
+        name: cell('name'), label: cell('label'), color: cell('color'),
+        address: cell('address'), type: cell('type').toLowerCase(), loadNumber: cell('loadNumber'),
+        temperature: cell('temperature'), rectifier: cell('rectifier'), ph: cell('ph'),
+        actualTempAddr: cell('actualTempAddr'), actualTempType: cell('actualTempType').toLowerCase(),
+        actualCurrentAddr: cell('actualCurrentAddr'), actualCurrentType: cell('actualCurrentType').toLowerCase(),
+        actualPhAddr: cell('actualPhAddr'), actualPhType: cell('actualPhType').toLowerCase(),
+        lowerTempRange: cell('lowerTempRange'), belowRangeColor: cell('belowRangeColor'),
+        higherTempRange: cell('higherTempRange'), aboveRangeColor: cell('aboveRangeColor'),
       };
       (rowsByLine[lineId] ||= []).push(entry);
     });
@@ -125,7 +171,10 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
       warnings.push(`${unmatchedLineRows} row(s) had a Line Number that doesn't match any configured line — skipped.`);
     }
 
-    const patch = {};
+    const tankPatch = {};
+    const loadNumberPatch = {};
+    const entityPatch = {};
+    const paramPatch = {};
     let appliedCount = 0;
     Object.entries(rowsByLine).forEach(([lineId, entries]) => {
       const tankIds = lineIdToTankIds[lineId];
@@ -137,6 +186,7 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
         const update = {};
         if (mapping.name    != null && entry.name)    update.name    = entry.name;
         if (mapping.label   != null && entry.label)   update.label   = entry.label;
+        if (mapping.color   != null && entry.color)   update.color   = normalizeColor(entry.color);
         if (mapping.address != null && entry.address) update.address = entry.address;
         if (mapping.type    != null && entry.type) {
           if (VALID_TYPES.has(entry.type)) {
@@ -145,17 +195,68 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
             warnings.push(`Tank ${tankId}: type "${entry.type}" isn't recognized — left unchanged.`);
           }
         }
+        if (mapping.lowerTempRange  != null && entry.lowerTempRange)  update.lowerTempRange  = entry.lowerTempRange;
+        if (mapping.belowRangeColor != null && entry.belowRangeColor) update.belowRangeColor = normalizeColor(entry.belowRangeColor);
+        if (mapping.higherTempRange != null && entry.higherTempRange) update.higherTempRange = entry.higherTempRange;
+        if (mapping.aboveRangeColor != null && entry.aboveRangeColor) update.aboveRangeColor = normalizeColor(entry.aboveRangeColor);
         if (Object.keys(update).length > 0) {
-          patch[tankId] = update;
+          tankPatch[tankId] = update;
           appliedCount++;
         }
+
+        if (mapping.loadNumber != null && entry.loadNumber) {
+          loadNumberPatch[tankId] = entry.loadNumber;
+          appliedCount++;
+        }
+
+        // Checkboxes: a blank cell in a MAPPED column is an explicit "no"
+        // (unchecks), unlike a blank text field above (which leaves that
+        // field unchanged) — there's no other way to represent "uncheck
+        // this" from a spreadsheet, and an unmapped column already leaves
+        // these alone entirely (mapping.xxx == null skips it below).
+        const entities = {};
+        if (mapping.temperature != null) entities.temperature = parseBool(entry.temperature);
+        if (mapping.rectifier   != null) entities.rectifier   = parseBool(entry.rectifier);
+        if (mapping.ph          != null) entities.ph          = parseBool(entry.ph);
+        if (Object.keys(entities).length > 0) {
+          entityPatch[tankId] = entities;
+          appliedCount++;
+        }
+
+        // Actual Temperature / Actual Current / Actual PH — address and/or
+        // type for the ⚙ Configure box's 3 kinds. An address/type here
+        // always implies that entity's checkbox too (merged into
+        // entityPatch, additive — won't uncheck one already set above),
+        // so an imported value is never a "ghost" address with no box
+        // shown on the main grid.
+        PARAM_FIELD_MAP.forEach(({ entityId, kind, addrField, typeField }) => {
+          const addr = entry[addrField];
+          const type = entry[typeField];
+          const hasAddr = mapping[addrField] != null && addr;
+          const hasType = mapping[typeField] != null && type;
+          if (!hasAddr && !hasType) return;
+          entityPatch[tankId] = { ...(entityPatch[tankId] || {}), [entityId]: true };
+          const kindPatch = {};
+          if (hasAddr) kindPatch.address = addr;
+          if (hasType) {
+            if (VALID_TYPES.has(type)) {
+              kindPatch.type = type;
+            } else {
+              warnings.push(`Tank ${tankId}: ${kind} type "${type}" isn't recognized — left unchanged.`);
+            }
+          }
+          if (Object.keys(kindPatch).length > 0) {
+            paramPatch[tankId] = { ...(paramPatch[tankId] || {}), [kind]: kindPatch };
+            appliedCount++;
+          }
+        });
       });
     });
 
-    return { patch, warnings, appliedCount };
+    return { tankPatch, loadNumberPatch, entityPatch, paramPatch, warnings, appliedCount };
   };
 
-  const canImport = mapping.line != null && (mapping.name != null || mapping.label != null || mapping.address != null || mapping.type != null);
+  const canImport = mapping.line != null && FIELDS.some(f => f.id !== 'line' && mapping[f.id] != null);
   const preview = step === 'map' ? build() : null;
 
   return (
@@ -186,11 +287,12 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
           {step === 'upload' && (
             <>
               <div style={{ fontSize: 12.5, color: T.textLt, lineHeight: 1.6 }}>
-                Upload an .xlsx/.xls/.csv file with one row per tank. Expected columns —
-                <strong> Tag Name, Label, PLC Address, Type, Line Number</strong> — but your
-                headers can be named anything; you'll map them on the next step.
-                There's no tank-number column: rows are assigned to tanks <strong>in order</strong> within
-                each matching Line Number.
+                Upload an .xlsx/.xls/.csv file with one row per tank. Covers every column on this
+                page — <strong>Tag Name, Label, Color, Load At Station, Type, Load Number, Temperature,
+                Rectifier, PH, Actual Temp/Current/PH Address + Type, Lower/Below/Higher/Above Temp
+                Range, Line Number</strong> — but your headers can be named anything; you'll map them
+                on the next step. There's no tank-number column: rows are assigned to tanks
+                <strong> in order</strong> within each matching Line Number.
               </div>
               {error && (
                 <div style={{ background: '#FDECEA', border: `1px solid ${T.danger}55`, borderRadius: 6, padding: '8px 12px', fontSize: 12, color: T.danger }}>
@@ -234,7 +336,7 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
 
               {!canImport && (
                 <div style={{ fontSize: 11.5, color: T.warn }}>
-                  Map at least Line Number plus one of Tag Name / Label / PLC Address / Type to continue.
+                  Map Line Number plus at least one other column to continue.
                 </div>
               )}
 
@@ -246,7 +348,8 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
 
               {preview && (
                 <div style={{ fontSize: 12.5, color: T.textLt }}>
-                  Ready to update <strong style={{ color: T.accent }}>{preview.appliedCount}</strong> tank tag(s).
+                  Ready to update <strong style={{ color: T.accent }}>{preview.appliedCount}</strong> field(s)
+                  across {Object.keys({ ...preview.tankPatch, ...preview.loadNumberPatch, ...preview.entityPatch, ...preview.paramPatch }).length} tank(s).
                 </div>
               )}
 
@@ -256,7 +359,7 @@ export default function ExcelTagImportModal({ userCfg, onApply, onClose }) {
                   background: T.cardBg, border: `1.5px solid ${T.border}`, color: T.textLt, borderRadius: 6,
                 }}>← Choose different file</button>
                 <button
-                  onClick={() => { const { patch } = build(); onApply(patch); }}
+                  onClick={() => { const { tankPatch, loadNumberPatch, entityPatch, paramPatch } = build(); onApply({ tankPatch, loadNumberPatch, entityPatch, paramPatch }); }}
                   disabled={!canImport || !preview || preview.appliedCount === 0}
                   style={{
                     padding: '9px 24px', fontSize: 12.5, fontWeight: 700, cursor: (!canImport || preview?.appliedCount === 0) ? 'default' : 'pointer',

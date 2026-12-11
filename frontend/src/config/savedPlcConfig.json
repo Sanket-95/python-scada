@@ -1,7 +1,7 @@
 {
   "brand": "mitsubishi",
-  "ip": "192.168.3.13",
-  "port": 5004,
+  "ip": "192.168.3.10",
+  "port": 4998,
   "rack": 0,
   "slot": 0,
   "destNode": "0.0.0",

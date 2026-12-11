@@ -3,325 +3,360 @@
     {
       "id": 1,
       "label": "LINE-A",
-      "tanks": 21,
-      "wagons": 1,
-      "type": "barrel"
+      "tanks": 25,
+      "wagons": 2,
+      "type": "rack"
     },
     {
       "id": 2,
       "label": "LINE-B",
-      "tanks": 22,
-      "wagons": 1,
-      "type": "basket"
+      "tanks": 23,
+      "wagons": 2,
+      "type": "rack"
     }
   ],
   "tankTags": {
     "1": {
       "name": "LOAD_AT_STATION_1",
-      "label": "Loading",
+      "label": "CROSS SHUTTLE",
       "type": "uint16",
       "address": "D701",
-      "color": "#24864b"
+      "color": "#c03f25"
     },
     "2": {
       "name": "LOAD_AT_STATION_2",
-      "label": "Degreasing",
+      "label": "HOT SOAK-1",
       "type": "uint16",
       "address": "D702",
-      "color": "#278f36"
+      "color": "#79ac2d"
     },
     "3": {
       "name": "LOAD_AT_STATION_3",
-      "label": "Anodic Cleaning",
+      "label": "HOT SOAK-2",
       "type": "uint16",
       "address": "D703",
-      "color": "#6b20a1"
+      "color": "#9f1fad"
     },
     "4": {
       "name": "LOAD_AT_STATION_4",
-      "label": "Water Rinse",
+      "label": "ANODIC CLEANING-1",
       "type": "uint16",
       "address": "D704",
-      "color": "#218776"
+      "color": "#aa2222"
     },
     "5": {
       "name": "LOAD_AT_STATION_5",
-      "label": "Cascade Rinse",
+      "label": "WATER RINSE-1",
       "type": "uint16",
       "address": "D705",
-      "color": "#1a2699"
+      "color": "#b71e4a"
     },
     "6": {
       "name": "LOAD_AT_STATION_6",
-      "label": "Acid Pickling/ up down op",
+      "label": "WATER RINSE-2",
       "type": "uint16",
       "address": "D706",
-      "color": "#209676"
+      "color": "#3f238d"
     },
     "7": {
       "name": "LOAD_AT_STATION_7",
-      "label": "Acid Dip",
+      "label": "ACID PICKLING-1",
       "type": "uint16",
       "address": "D707",
-      "color": "#8a25a1"
+      "color": "#4a8624"
     },
     "8": {
       "name": "LOAD_AT_STATION_8",
-      "label": "Water Rinse",
+      "label": "WATER RINSE-1",
       "type": "uint16",
       "address": "D708",
-      "color": "#79a822"
+      "color": "#2e82bb"
     },
     "9": {
       "name": "LOAD_AT_STATION_9",
-      "label": "Cascade Rinse",
+      "label": "WATER RINSE-2",
       "type": "uint16",
       "address": "D709",
-      "color": "#9e1b93"
+      "color": "#ae6b24"
     },
     "10": {
       "name": "LOAD_AT_STATION_10",
-      "label": "Activation",
+      "label": "ANODIC CLEANING-2",
       "type": "uint16",
       "address": "D710",
-      "color": "#bfc21e"
+      "color": "#c7202b"
     },
     "11": {
       "name": "LOAD_AT_STATION_11",
-      "label": "Alkaline Zn-Ni Plating 1",
+      "label": "WATER RINSE-1",
       "type": "uint16",
       "address": "D711",
-      "color": "#974c1d"
+      "color": "#62209c"
     },
     "12": {
       "name": "LOAD_AT_STATION_12",
-      "label": "Alkaline Zn-Ni Plating 2",
+      "label": "WATER RINSE-2",
       "type": "uint16",
       "address": "D712",
-      "color": "#be7b29"
+      "color": "#2eafa2"
     },
     "13": {
       "name": "LOAD_AT_STATION_13",
-      "label": "Alkaline Zn-Ni Plating 3",
+      "label": "ACID DIP",
       "type": "uint16",
       "address": "D713",
-      "color": "#23c6c8"
+      "color": "#964624"
     },
     "14": {
       "name": "LOAD_AT_STATION_14",
-      "label": "Alkaline Zn-Ni Plating 4",
+      "label": "WATER RINSE-1",
       "type": "uint16",
       "address": "D714",
-      "color": "#2d6eb4"
+      "color": "#1b905b"
     },
     "15": {
       "name": "LOAD_AT_STATION_15",
-      "label": "Alkaline Zn-Ni Plating 5",
+      "label": "WATER RINSE-2",
       "type": "uint16",
       "address": "D715",
-      "color": "#2a65b2"
+      "color": "#4eb526"
     },
     "16": {
       "name": "LOAD_AT_STATION_16",
-      "label": "Alkaline Zn-Ni Plating 6",
+      "label": "NEUTRALIZER",
       "type": "uint16",
       "address": "D716",
-      "color": "#34a221"
+      "color": "#ad1e8c"
     },
     "17": {
       "name": "LOAD_AT_STATION_17",
-      "label": "Alkaline Zn-Ni Plating 7",
+      "label": "ALKALINE ZINC NICKEL-1",
       "type": "uint16",
       "address": "D717",
-      "color": "#51208e"
+      "color": "#2db8ac"
     },
     "18": {
       "name": "LOAD_AT_STATION_18",
-      "label": "Alkaline Zn-Ni Plating 8",
+      "label": "ALKALINE ZINC NICKEL-2",
       "type": "uint16",
       "address": "D718",
-      "color": "#258c87"
+      "color": "#31adbd"
     },
     "19": {
       "name": "LOAD_AT_STATION_19",
-      "label": "Dragout",
+      "label": "ALKALINE ZINC NICKEL-3",
       "type": "uint16",
       "address": "D719",
-      "color": "#24aa63"
+      "color": "#ca9e25"
     },
     "20": {
       "name": "LOAD_AT_STATION_20",
-      "label": "Single Rinse",
+      "label": "ALKALINE ZINC NICKEL-4",
       "type": "uint16",
       "address": "D720",
-      "color": "#b8a61d"
+      "color": "#ae5b1c"
     },
     "21": {
       "name": "LOAD_AT_STATION_21",
-      "label": "CS- Barrel to Basket Unloading",
+      "label": "ALKALINE ZINC NICKEL-5",
       "type": "uint16",
       "address": "D721",
-      "color": "#b4b41f"
+      "color": "#bc2f49"
     },
     "22": {
       "name": "LOAD_AT_STATION_22",
-      "label": "CS- Basket Loading",
+      "label": "ALKALINE ZINC NICKEL-6",
       "type": "uint16",
       "address": "D722",
-      "color": "#8aaf25"
+      "color": "#218e98"
     },
     "23": {
       "name": "LOAD_AT_STATION_23",
-      "label": "HCL Dip",
+      "label": "ALKALINE ZINC NICKEL-7",
       "type": "uint16",
       "address": "D723",
-      "color": "#915516"
+      "color": "#6d2db2"
     },
     "24": {
       "name": "LOAD_AT_STATION_24",
-      "label": "Cascade Rinse",
+      "label": "ALKALINE ZINC NICKEL-8",
       "type": "uint16",
       "address": "D724",
-      "color": "#2a739d"
+      "color": "#1d3ec0"
     },
     "25": {
       "name": "LOAD_AT_STATION_25",
-      "label": "Water Rinse",
+      "label": "DRAGOUT ON TRANSFER",
       "type": "uint16",
       "address": "D725",
-      "color": "#b37032"
+      "color": "#248291"
     },
     "26": {
       "name": "LOAD_AT_STATION_26",
-      "label": "Nitric Acid Dip",
+      "label": "DRAGOUT ON TRANSFER",
       "type": "uint16",
       "address": "D726",
-      "color": "#3f1eaa"
+      "color": "#24cbc6"
     },
     "27": {
       "name": "LOAD_AT_STATION_27",
-      "label": "Cascade Rinse",
+      "label": "WATER RINSE-1",
       "type": "uint16",
       "address": "D727",
-      "color": "#9c2b3a"
+      "color": "#2361b2"
     },
     "28": {
       "name": "LOAD_AT_STATION_28",
-      "label": "Water Rinse",
+      "label": "WATER RINSE-2",
       "type": "uint16",
       "address": "D728",
-      "color": "#a528b1"
+      "color": "#20be6a"
     },
     "29": {
       "name": "LOAD_AT_STATION_29",
-      "label": "Passivation -1 Silver",
+      "label": "HCL DIP",
       "type": "uint16",
       "address": "D729",
-      "color": "#9a2170"
+      "color": "#912451"
     },
     "30": {
       "name": "LOAD_AT_STATION_30",
-      "label": "Cascade Rinse",
+      "label": "WATER RINSE-1",
       "type": "uint16",
       "address": "D730",
-      "color": "#24a76c"
+      "color": "#a3391f"
     },
     "31": {
       "name": "LOAD_AT_STATION_31",
-      "label": "Water Rinse",
+      "label": "WATER RINSE-2",
       "type": "uint16",
       "address": "D731",
-      "color": "#391f99"
+      "color": "#21ba57"
     },
     "32": {
       "name": "LOAD_AT_STATION_32",
-      "label": "Hot Water Rinse",
+      "label": "BLACK PASSIVATION",
       "type": "uint16",
       "address": "D732",
-      "color": "#8f2430"
+      "color": "#8424a7"
     },
     "33": {
       "name": "LOAD_AT_STATION_33",
-      "label": "Passivation -2 Black",
+      "label": "WATER RINSE-1",
       "type": "uint16",
       "address": "D733",
-      "color": "#ae8231"
+      "color": "#184d93"
     },
     "34": {
       "name": "LOAD_AT_STATION_34",
-      "label": "Cascade Rinse",
+      "label": "WATER RINSE-2",
       "type": "uint16",
       "address": "D734",
-      "color": "#2853a7"
+      "color": "#c17d29"
     },
     "35": {
       "name": "LOAD_AT_STATION_35",
-      "label": "Water Rinse",
+      "label": "PASSIVATION-2",
       "type": "uint16",
       "address": "D735",
-      "color": "#672690"
+      "color": "#79ac25"
     },
     "36": {
       "name": "LOAD_AT_STATION_36",
-      "label": "Hot Water Rinse",
+      "label": "WATER RINSE-1",
       "type": "uint16",
       "address": "D736",
-      "color": "#7c2fb4"
+      "color": "#beb730"
     },
     "37": {
       "name": "LOAD_AT_STATION_37",
-      "label": "Single Rinse",
+      "label": "WATER RINSE-2",
       "type": "uint16",
       "address": "D737",
-      "color": "#947223"
+      "color": "#94294c"
     },
     "38": {
       "name": "LOAD_AT_STATION_38",
-      "label": "Basket Wash",
+      "label": "POST DIP",
       "type": "uint16",
       "address": "D738",
-      "color": "#29b237"
+      "color": "#b82f9f"
     },
     "39": {
       "name": "LOAD_AT_STATION_39",
-      "label": "Dehydrator",
+      "label": "TOP COAT-1",
       "type": "uint16",
       "address": "D739",
-      "color": "#c6bb21"
+      "color": "#1c40ad"
     },
     "40": {
       "name": "LOAD_AT_STATION_40",
-      "label": "Top Coat- 1",
+      "label": "TOP COAT-2",
       "type": "uint16",
       "address": "D740",
-      "color": "#294895"
+      "color": "#892550"
     },
     "41": {
       "name": "LOAD_AT_STATION_41",
-      "label": "Top Coat- 2",
+      "label": "MANUAL AIR STATION",
       "type": "uint16",
       "address": "D741",
-      "color": "#257981"
+      "color": "#8b8d1f"
     },
     "42": {
       "name": "LOAD_AT_STATION_42",
-      "label": "Dryer",
+      "label": "DRYER-1",
       "type": "uint16",
       "address": "D742",
-      "color": "#9eba2e"
+      "color": "#57a42a"
     },
     "43": {
       "name": "LOAD_AT_STATION_43",
-      "label": "Unloading",
+      "label": "DRYER-2",
       "type": "uint16",
       "address": "D743",
-      "color": "#7ca82b"
+      "color": "#2a5bbd"
+    },
+    "44": {
+      "name": "LOAD_AT_STATION_44",
+      "label": "LOADING/UNLOADING-4",
+      "type": "uint16",
+      "address": "D744",
+      "color": "#31bb63"
+    },
+    "45": {
+      "name": "LOAD_AT_STATION_45",
+      "label": "LOADING/UNLOADING-3",
+      "type": "uint16",
+      "address": "D745",
+      "color": "#239560"
+    },
+    "46": {
+      "name": "LOAD_AT_STATION_46",
+      "label": "LOADING/UNLOADING-2",
+      "type": "uint16",
+      "address": "D746",
+      "color": "#561a95"
+    },
+    "47": {
+      "name": "LOAD_AT_STATION_47",
+      "label": "LOADING/UNLOADING-1",
+      "type": "uint16",
+      "address": "D747",
+      "color": "#b7319f"
+    },
+    "48": {
+      "name": "LOAD_AT_STATION_48",
+      "label": "CROSS SHUTTLE",
+      "type": "uint16",
+      "address": "D748",
+      "color": "#3c2eab"
     }
   },
   "wagonTags": {
     "1": {
       "name": "W1_LOCATION",
-      "address": "D107",
+      "address": "D170",
       "type": "uint16",
       "upLiftTag": {
         "name": "W1_UP_PX",
@@ -333,20 +368,20 @@
       },
       "autoTag": {
         "name": "W1_IN_AUTO_MODE",
-        "address": "L107"
+        "address": "L111"
       },
       "manualTag": {
-        "address": "L106",
+        "address": "",
         "name": "W1_IN_MANUAL_MODE"
       },
       "serviceTag": {
-        "address": "L105",
+        "address": "L110",
         "name": "W1_IN_SERVICE_MODE"
       }
     },
     "2": {
       "name": "W2_LOCATION",
-      "address": "D108",
+      "address": "D171",
       "type": "uint16",
       "upLiftTag": {
         "name": "W2_UP_PX",
@@ -358,15 +393,65 @@
       },
       "autoTag": {
         "name": "W2_IN_AUTO_MODE",
-        "address": "L207"
+        "address": "L211"
       },
       "manualTag": {
         "name": "W2_IN_MANUAL_MODE",
-        "address": "L206"
+        "address": ""
       },
       "serviceTag": {
         "name": "W2_IN_SERVICE_MODE",
-        "address": "L205"
+        "address": "L210"
+      }
+    },
+    "3": {
+      "name": "W3_LOCATION",
+      "address": "D172",
+      "type": "int16",
+      "upLiftTag": {
+        "name": "W3_UP_LIFT",
+        "address": "L312"
+      },
+      "downLiftTag": {
+        "name": "W3_DOWN_LIFT",
+        "address": "L313"
+      },
+      "autoTag": {
+        "name": "W3_AUTO",
+        "address": "L311"
+      },
+      "manualTag": {
+        "name": "W3_MANUAL",
+        "address": ""
+      },
+      "serviceTag": {
+        "name": "W3_SERVICE",
+        "address": "L310"
+      }
+    },
+    "4": {
+      "name": "W4_LOCATION",
+      "address": "D173",
+      "type": "int16",
+      "upLiftTag": {
+        "name": "W4_UP_LIFT",
+        "address": "L412"
+      },
+      "downLiftTag": {
+        "name": "W4_DOWN_LIFT",
+        "address": "L413"
+      },
+      "autoTag": {
+        "name": "W4_AUTO",
+        "address": "L411"
+      },
+      "manualTag": {
+        "name": "W4_MANUAL",
+        "address": ""
+      },
+      "serviceTag": {
+        "name": "W4_SERVICE",
+        "address": "L410"
       }
     }
   },
@@ -374,16 +459,16 @@
     "2": [
       {
         "label": "Actual Temperature",
-        "address": "D4181",
-        "type": "int16",
+        "address": "D7001",
+        "type": "uint32",
         "unit": "°C"
       }
     ],
     "3": [
       {
         "label": "Actual Temperature",
-        "address": "D4182",
-        "type": "int16",
+        "address": "D7002",
+        "type": "uint32",
         "unit": "°C"
       },
       {
@@ -399,21 +484,60 @@
         "unit": "A"
       }
     ],
-    "6": [
+    "4": [
       {
         "label": "Actual Temperature",
-        "address": "D4183",
-        "type": "int16",
+        "address": "D7003",
+        "type": "uint32",
         "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      }
+    ],
+    "6": [],
+    "10": [
+      {
+        "label": "Actual Temperature",
+        "address": "D7014",
+        "type": "uint32",
+        "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       }
     ],
     "11": [
-      {
-        "label": "Actual Temperature",
-        "address": "D4184",
-        "type": "int16",
-        "unit": "°C"
-      },
       {
         "label": "Actual Current",
         "address": "D7225",
@@ -429,12 +553,6 @@
     ],
     "12": [
       {
-        "label": "Actual Temperature",
-        "address": "D4184",
-        "type": "int16",
-        "unit": "°C"
-      },
-      {
         "label": "Actual Current",
         "address": "D7245",
         "type": "int16",
@@ -448,12 +566,6 @@
       }
     ],
     "13": [
-      {
-        "label": "Actual Temperature",
-        "address": "D4184",
-        "type": "int16",
-        "unit": "°C"
-      },
       {
         "label": "Actual Current",
         "address": "D7265",
@@ -469,12 +581,6 @@
     ],
     "14": [
       {
-        "label": "Actual Temperature",
-        "address": "D4184",
-        "type": "int16",
-        "unit": "°C"
-      },
-      {
         "label": "Actual Current",
         "address": "D7285",
         "type": "int16",
@@ -489,12 +595,6 @@
     ],
     "15": [
       {
-        "label": "Actual Temperature",
-        "address": "D4185",
-        "type": "int16",
-        "unit": "°C"
-      },
-      {
         "label": "Actual Current",
         "address": "D7305",
         "type": "int16",
@@ -508,12 +608,6 @@
       }
     ],
     "16": [
-      {
-        "label": "Actual Temperature",
-        "address": "D4185",
-        "type": "int16",
-        "unit": "°C"
-      },
       {
         "label": "Actual Current",
         "address": "D7325",
@@ -530,8 +624,8 @@
     "17": [
       {
         "label": "Actual Temperature",
-        "address": "D4185",
-        "type": "int16",
+        "address": "D7004",
+        "type": "uint32",
         "unit": "°C"
       },
       {
@@ -545,13 +639,19 @@
         "address": "D7343",
         "type": "int16",
         "unit": "A"
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       }
     ],
     "18": [
       {
         "label": "Actual Temperature",
-        "address": "D4185",
-        "type": "int16",
+        "address": "D7005",
+        "type": "uint32",
         "unit": "°C"
       },
       {
@@ -565,110 +665,304 @@
         "address": "D7363",
         "type": "int16",
         "unit": "A"
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      }
+    ],
+    "19": [
+      {
+        "label": "Actual Temperature",
+        "address": "D7006",
+        "type": "uint32",
+        "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      }
+    ],
+    "20": [
+      {
+        "label": "Actual Temperature",
+        "address": "D7007",
+        "type": "uint32",
+        "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      }
+    ],
+    "21": [
+      {
+        "label": "Actual Temperature",
+        "address": "D7008",
+        "type": "uint32",
+        "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      }
+    ],
+    "22": [
+      {
+        "label": "Actual Temperature",
+        "address": "D7009",
+        "type": "uint32",
+        "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       }
     ],
     "23": [
       {
-        "label": "Actual PH",
-        "address": "D4241",
-        "type": "int16",
-        "unit": "pH"
-      }
-    ],
-    "26": [
-      {
-        "label": "Actual PH",
-        "address": "D4242",
-        "type": "int16",
-        "unit": "pH"
-      }
-    ],
-    "29": [
-      {
         "label": "Actual Temperature",
-        "address": "D4186",
-        "type": "int16",
+        "address": "D7010",
+        "type": "uint32",
         "unit": "°C"
       },
       {
-        "label": "Actual PH",
-        "address": "D4243",
-        "type": "int16",
-        "unit": "pH"
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       }
     ],
+    "24": [
+      {
+        "label": "Actual Temperature",
+        "address": "D7011",
+        "type": "uint32",
+        "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      }
+    ],
+    "26": [],
+    "29": [],
     "32": [
       {
         "label": "Actual Temperature",
-        "address": "D4187",
-        "type": "int16",
-        "unit": "°C"
-      }
-    ],
-    "33": [
-      {
-        "label": "Actual Temperature",
-        "address": "D4188",
-        "type": "int16",
+        "address": "D7012",
+        "type": "uint32",
         "unit": "°C"
       },
       {
-        "label": "Actual PH",
-        "address": "D4244",
-        "type": "int16",
-        "unit": "pH"
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       }
     ],
-    "36": [
+    "33": [],
+    "35": [
       {
         "label": "Actual Temperature",
-        "address": "D4189",
-        "type": "int16",
+        "address": "D7013",
+        "type": "uint32",
         "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       }
     ],
+    "36": [],
     "38": [
       {
         "label": "Actual Temperature",
-        "address": "D4193",
-        "type": "int16",
-        "unit": "°C"
-      }
-    ],
-    "40": [
-      {
-        "label": "Actual Temperature",
-        "address": "D4190",
-        "type": "int16",
+        "address": "D7014",
+        "type": "uint32",
         "unit": "°C"
       },
       {
-        "label": "Actual PH",
-        "address": "D4245",
-        "type": "int16",
-        "unit": "pH"
-      }
-    ],
-    "41": [
-      {
-        "label": "Actual Temperature",
-        "address": "D4191",
-        "type": "int16",
-        "unit": "°C"
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       },
       {
-        "label": "Actual PH",
-        "address": "D4246",
-        "type": "int16",
-        "unit": "pH"
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       }
     ],
+    "40": [],
+    "41": [],
     "42": [
       {
         "label": "Actual Temperature",
-        "address": "D4192",
-        "type": "int16",
+        "address": "D7015",
+        "type": "uint32",
         "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      }
+    ],
+    "43": [
+      {
+        "label": "Actual Temperature",
+        "address": "D7016",
+        "type": "uint32",
+        "unit": "°C"
+      },
+      {
+        "label": "Actual Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Calculated Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
+      },
+      {
+        "label": "Set Current",
+        "address": "",
+        "type": "float32",
+        "unit": ""
       }
     ]
   },
@@ -1427,53 +1721,73 @@
   "settingsFieldAddresses": {
     "temperature": {
       "lowSet": {
-        "2": "D4161",
-        "3": "D4162",
+        "2": "D1231",
+        "3": "D1232",
+        "4": "D1233",
         "6": "D4163",
+        "10": "D1244",
         "11": "D4164",
         "12": "D4164",
         "13": "D4164",
         "14": "D4164",
         "15": "D4165",
         "16": "D4165",
-        "17": "D4165",
-        "18": "D4165",
+        "17": "D1234",
+        "18": "D1235",
+        "19": "D1236",
+        "20": "D1237",
+        "21": "D1238",
+        "22": "D1239",
+        "23": "D1240",
+        "24": "D1241",
         "29": "D4166",
-        "32": "D4167",
+        "32": "D1242",
         "33": "D4168",
+        "35": "D1243",
         "36": "D4169",
-        "38": "D4173",
+        "38": "D1244",
         "40": "D4170",
         "41": "D4171",
-        "42": "D4172"
+        "42": "D1245",
+        "43": "D1246"
       },
       "highSet": {
-        "2": "D4141",
-        "3": "D4142",
+        "2": "D1261",
+        "3": "D1262",
+        "4": "D1263",
         "6": "D4143",
+        "10": "D1274",
         "11": "D4144",
         "12": "D4144",
         "13": "D4144",
         "14": "D4144",
         "15": "D4145",
         "16": "D4145",
-        "17": "D4145",
-        "18": "D4145",
+        "17": "D1264",
+        "18": "D1265",
+        "19": "D1266",
+        "20": "D1267",
+        "21": "D1268",
+        "22": "D1269",
+        "23": "D1270",
+        "24": "D1271",
         "29": "D4146",
-        "32": "D4147",
+        "32": "D1272",
         "33": "D4148",
+        "35": "D1273",
         "36": "D4149",
-        "38": "D4153",
+        "38": "D1274",
         "40": "D4150",
         "41": "D4151",
-        "42": "D4152"
+        "42": "D1275",
+        "43": "D1276"
       }
     }
   },
   "settingsFieldTypes": {
     "temperature": {
-      "highSet": "int16",
-      "lowSet": "int16"
+      "highSet": "uint32",
+      "lowSet": "uint32"
     }
   },
   "trendConfig": [
@@ -1714,22 +2028,14 @@
   },
   "dipTrays": [
     {
-      "id": "dt_svz1u0za",
+      "id": "dt_jrsi5q1t",
       "wagonId": "2",
       "slideTag": {
         "name": "",
         "address": "",
         "type": "bool"
       }
-    },
-    {
-      "id": "dt_eo2jmuee",
-      "wagonId": "1",
-      "slideTag": {
-        "name": "",
-        "address": "",
-        "type": "bool"
-      }
     }
-  ]
+  ],
+  "crossTrolleys": []
 }

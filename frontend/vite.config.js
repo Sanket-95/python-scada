@@ -54,6 +54,11 @@ export default defineConfig({
     jsonFileApi('db-config-api', '/api/db-config', DB_CFG_PATH),
   ],
   server: {
+    // Binds the dev server to every network interface, not just localhost,
+    // so another machine on the LAN can open it by this PC's IP — the
+    // backend (backend-fastapi/main.py) needs its own HOST=0.0.0.0 env var
+    // set the same way, it defaults to 127.0.0.1-only for the same reason.
+    host: true,
     proxy: {
       // Everything else under /api (right now: App Builder's exe-generation
       // endpoints) needs the actual FastAPI backend — that's real Python
@@ -70,6 +75,7 @@ export default defineConfig({
       '/api/trend': 'http://127.0.0.1:50054',
       '/api/datalogger-config': 'http://127.0.0.1:50054',
       '/api/next-load-config': 'http://127.0.0.1:50054',
+      '/api/settings-field': 'http://127.0.0.1:50054',
     },
   },
 })

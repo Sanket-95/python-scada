@@ -38,9 +38,37 @@ import config_store
 BACKEND_DIR = Path(__file__).parent
 FRONTEND_DIR = BACKEND_DIR.parent / "frontend"
 BUILDS_DIR = BACKEND_DIR / "builds"
+SANKET_LIBRARYS_DIR = BACKEND_DIR.parent / "sanket_librarys"
 
 NPM_TIMEOUT_S = 300
 PYINSTALLER_TIMEOUT_S = 600
+NUITKA_TIMEOUT_S = 300
+
+# Our own, private (never-committed, see root .gitignore) driver/lookup/worker
+# modules — see CLAUDE.md. (package folder name under sanket_librarys/,
+# importable module filename). Nuitka-compiled to a .pyd right before
+# PyInstaller runs, so the generated exe ships no .py source for any of
+# this — only a native extension. A developer's machine without
+# sanket_librarys/ (anyone who cloned the repo without it) just skips
+# whichever of these isn't there; that build still succeeds, same
+# "stays dark instead of failing" resilience as every guarded import in
+# main.py/plc_publisher.py.
+PRIVATE_LIBS = [
+    ("protovec_mc_driver", "protovec_mc_driver.py", "pymcprotocol"),
+    ("protovec_siemens_driver", "protovec_siemens_driver.py", "snap7"),
+    ("protovec_omron_driver", "protovec_omron_driver.py", "finscommand"),
+    ("protovec_part_lookup", "db_client.py", "pymssql"),
+    ("protovec_datalog_worker", "datalogger.py", None),
+]
+
+# Brand -> its one PRIVATE_LIBS entry — lets test_exe_builder.py's Quick
+# Test EXE compile only the single brand a given build actually needs,
+# instead of all three (that build is meant to be the fast one).
+PRIVATE_LIB_BY_BRAND = {
+    "mitsubishi": PRIVATE_LIBS[0],
+    "siemens": PRIVATE_LIBS[1],
+    "omron": PRIVATE_LIBS[2],
+}
 
 # build_id -> {status, log, exe_path, error, exe_name}
 BUILDS: dict[str, dict] = {}
@@ -64,6 +92,78 @@ def _run(cmd, cwd, timeout, log_parts, shell=False):
     shown = cmd if isinstance(cmd, str) else " ".join(cmd)
     log_parts.append(f"$ {shown}\n{proc.stdout or ''}\n{proc.stderr or ''}")
     return proc.returncode
+
+
+def compile_one_private_lib(pkg_dir: str, module_file: str, log_parts: list[str]) -> Path | None:
+    """Nuitka-compiles ONE sanket_librarys/ package's module straight into
+    BACKEND_DIR, right next to main.py — shared by both exe_builder.py (all
+    of PRIVATE_LIBS) and test_exe_builder.py (just the one brand a Quick
+    Test EXE build actually needs). See _compile_private_libs' docstring
+    for why BACKEND_DIR specifically (shadows the plain-source editable
+    install for this one build). Caller must delete the returned path once
+    its own PyInstaller run is done. None if nuitka isn't installed, the
+    source isn't present on this machine, or the compile itself failed —
+    every case logged, never raised, so the build can fall back to "that
+    feature stays dark" instead of failing outright."""
+    if importlib.util.find_spec("nuitka") is None:
+        log_parts.append("[private-libs] nuitka not installed in this venv — "
+                          "skipping compile, PyInstaller will fall back to "
+                          "whatever plain source is importable (if any).")
+        return None
+    src = SANKET_LIBRARYS_DIR / pkg_dir / module_file
+    if not src.exists():
+        log_parts.append(f"[private-libs] {pkg_dir} not present on this machine — skipped.")
+        return None
+    cmd = [
+        sys.executable, "-m", "nuitka", "--module", "--mingw64",
+        "--assume-yes-for-downloads",
+        f"--output-dir={BACKEND_DIR}",
+        str(src),
+    ]
+    rc = _run(cmd, src.parent, NUITKA_TIMEOUT_S, log_parts)
+    module_name = Path(module_file).stem
+    matches = list(BACKEND_DIR.glob(f"{module_name}.*.pyd"))
+    if rc != 0 or not matches:
+        log_parts.append(f"[private-libs] {pkg_dir} failed to compile (exit {rc}) — "
+                          "that feature will stay dark in this build, same as a missing pymssql.")
+        return None
+    return matches[0]
+
+
+def cleanup_compiled_lib(pyd: Path) -> None:
+    """Nuitka's --module leaves more behind than just the .pyd — a matching
+    .pyi type-stub file and a <module>.build/ directory of intermediate C
+    sources, both right next to it in BACKEND_DIR. All three must go after
+    a build, or backend-fastapi/ (the actual git-tracked tree) accumulates
+    generated clutter and, worse, a build-only, source-shaped .build/
+    directory that defeats the whole "no source in the repo" point if it
+    were ever left there and committed."""
+    module_name = pyd.name.split(".")[0]
+    for path in (pyd, BACKEND_DIR / f"{module_name}.pyi"):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    build_dir = BACKEND_DIR / f"{module_name}.build"
+    if build_dir.is_dir():
+        import shutil
+        shutil.rmtree(build_dir, ignore_errors=True)
+
+
+def _compile_private_libs(log_parts: list[str]) -> list[Path]:
+    """Compiles every one of PRIVATE_LIBS present on this machine (see
+    compile_one_private_lib) for the full app exe build — unlike
+    test_exe_builder.py's Quick Test EXE, this one doesn't know in advance
+    which PLC brand(s) a build will actually use, so it compiles them all;
+    whichever aren't present/don't compile just stay dark, never aborting
+    the rest. Returns the list of .pyd paths actually produced (for the
+    caller to delete afterward)."""
+    produced: list[Path] = []
+    for pkg_dir, module_file, _extra_dep in PRIVATE_LIBS:
+        pyd = compile_one_private_lib(pkg_dir, module_file, log_parts)
+        if pyd is not None:
+            produced.append(pyd)
+    return produced
 
 
 def _run_build(build_id: str, client_name: str, selection: dict) -> None:
@@ -111,46 +211,69 @@ def _run_build(build_id: str, client_name: str, selection: dict) -> None:
             (seed_dir / filename).write_text(
                 config_store.read_json_text(filename), encoding="utf-8"
             )
+        # Private 3D tuning rules (see main.py's /api/private-3d-rules) —
+        # same "only on this machine" guard as everything else in
+        # sanket_librarys/: a build without it just ships the frontend's
+        # own generic fallback defaults (rules3d.js), not a build failure.
+        private_rules = SANKET_LIBRARYS_DIR / "protovec_3d_rules" / "rules.json"
+        if private_rules.exists():
+            (seed_dir / "private3dRules.json").write_text(
+                private_rules.read_text(encoding="utf-8"), encoding="utf-8"
+            )
 
-        # 3. PyInstaller. Explicit loop/http implementations (rather than
-        # uvicorn's default "auto") sidestep a known PyInstaller pitfall:
-        # uvicorn normally picks its event loop and HTTP implementation via
-        # dynamic imports that PyInstaller's static analysis can't see, so
-        # the frozen exe would otherwise fail to find them at startup.
-        cmd = [
-            sys.executable, "-m", "PyInstaller",
-            "--onefile", "--clean", "--noconfirm",
-            "--name", exe_name,
-            "--add-data", f"{frontend_dist};frontend_dist",
-            "--add-data", f"{seed_dir};seed_config",
-            "--collect-all", "uvicorn",
-            "--hidden-import", "uvicorn.loops.auto",
-            "--hidden-import", "uvicorn.protocols.http.auto",
-            "--hidden-import", "uvicorn.protocols.websockets.auto",
-            "--hidden-import", "uvicorn.lifespan.on",
-        ]
-        # pymssql (Part Number column's DB lookup — db_client.py) is a C
-        # extension wrapping FreeTDS, shipping its own DLLs inside the wheel.
-        # PyInstaller's static import analysis finds the pure-Python import
-        # fine but misses those bundled binaries, so a built exe would start,
-        # hit the `import db_client` try/except in plc_publisher.py, and
-        # silently fall back to db_client = None — Part Number then never
-        # looks anything up, with nothing in the console explaining why
-        # (this was the actual cause of a deployed exe showing Part Number
-        # as empty/0 when dev worked fine). --collect-all pulls in every
-        # file pymssql's wheel ships, DLLs included. Only added when pymssql
-        # is actually installed in THIS venv — omitted entirely otherwise,
-        # so a build without it still succeeds (Part Number just stays dark,
-        # same as today).
-        if importlib.util.find_spec("pymssql") is not None:
-            cmd += ["--collect-all", "pymssql"]
-        cmd += [
-            "--distpath", str(dist_dir),
-            "--workpath", str(work_dir),
-            "--specpath", str(spec_dir),
-            "main.py",
-        ]
-        rc = _run(cmd, BACKEND_DIR, PYINSTALLER_TIMEOUT_S, log_parts)
+        # 2b. Nuitka-compile our own private libs (PLC drivers, DB lookup,
+        # data logger worker — sanket_librarys/, see CLAUDE.md) to native
+        # .pyd right next to main.py, so the exe this is about to build
+        # ships no .py source for any of that logic. Always cleaned up in
+        # the finally block below, whatever happens next, so the dev venv's
+        # normal plain-source editable install isn't left shadowed.
+        compiled_pyds: list[Path] = []
+        try:
+            compiled_pyds = _compile_private_libs(log_parts)
+            job["log"] = "\n".join(log_parts)
+
+            # 3. PyInstaller. Explicit loop/http implementations (rather than
+            # uvicorn's default "auto") sidestep a known PyInstaller pitfall:
+            # uvicorn normally picks its event loop and HTTP implementation via
+            # dynamic imports that PyInstaller's static analysis can't see, so
+            # the frozen exe would otherwise fail to find them at startup.
+            cmd = [
+                sys.executable, "-m", "PyInstaller",
+                "--onefile", "--clean", "--noconfirm",
+                "--name", exe_name,
+                "--add-data", f"{frontend_dist};frontend_dist",
+                "--add-data", f"{seed_dir};seed_config",
+                "--collect-all", "uvicorn",
+                "--hidden-import", "uvicorn.loops.auto",
+                "--hidden-import", "uvicorn.protocols.http.auto",
+                "--hidden-import", "uvicorn.protocols.websockets.auto",
+                "--hidden-import", "uvicorn.lifespan.on",
+            ]
+            # Every one of these wraps a C extension shipping its own DLLs
+            # (FreeTDS for pymssql, etc.) that PyInstaller's static import
+            # analysis finds the pure-Python half of but misses the bundled
+            # binaries for — a built exe would otherwise start, the guarded
+            # import in main.py/plc_publisher.py would silently fall back to
+            # None, and that one feature would never work with nothing in
+            # the console explaining why (this was the actual, confirmed
+            # cause of a deployed exe's Part Number column always reading
+            # empty — see CLAUDE.md's Gotcha #6). Each is only added when
+            # actually installed in THIS venv, same resilience as today: a
+            # build missing one of these just ships that feature dark
+            # instead of failing the whole build.
+            for dep in ("pymssql", "pymcprotocol", "snap7", "finscommand"):
+                if importlib.util.find_spec(dep) is not None:
+                    cmd += ["--collect-all", dep]
+            cmd += [
+                "--distpath", str(dist_dir),
+                "--workpath", str(work_dir),
+                "--specpath", str(spec_dir),
+                "main.py",
+            ]
+            rc = _run(cmd, BACKEND_DIR, PYINSTALLER_TIMEOUT_S, log_parts)
+        finally:
+            for pyd in compiled_pyds:
+                cleanup_compiled_lib(pyd)
         job["log"] = "\n".join(log_parts)
 
         exe_path = dist_dir / f"{exe_name}.exe"

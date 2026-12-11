@@ -11,6 +11,7 @@ disk are unaffected) — kept as a separate dict/module so the two build
 kinds never collide on build_id or stomp on each other's dist folders.
 """
 
+import importlib.util
 import json
 import re
 import subprocess
@@ -18,6 +19,8 @@ import sys
 import threading
 import uuid
 from pathlib import Path
+
+import exe_builder
 
 BACKEND_DIR = Path(__file__).parent
 BUILDS_DIR = BACKEND_DIR / "test_builds"
@@ -67,19 +70,42 @@ def _run_build(build_id: str, plc_cfg: dict, tags: list) -> None:
             json.dumps({"plcConfig": plc_cfg, "tags": tags}, indent=2), encoding="utf-8"
         )
 
-        # No --collect-all uvicorn / frontend bundling here — this is a bare
-        # console script, so the build is far faster than the full app exe.
-        cmd = [
-            sys.executable, "-m", "PyInstaller",
-            "--onefile", "--clean", "--noconfirm",
-            "--name", exe_name,
-            "--add-data", f"{seed_dir};seed_config",
-            "--distpath", str(dist_dir),
-            "--workpath", str(work_dir),
-            "--specpath", str(spec_dir),
-            "plc_test_logger.py",
-        ]
-        rc = _run(cmd, BACKEND_DIR, PYINSTALLER_TIMEOUT_S, log_parts)
+        # Nuitka-compile only the ONE brand's driver this build actually
+        # needs (see exe_builder.py's PRIVATE_LIB_BY_BRAND/
+        # compile_one_private_lib) — keeps this "quick" test exe quick,
+        # unlike the full app build which has to cover every brand. Falls
+        # back to whatever's plain-source importable if nuitka/
+        # sanket_librarys aren't present, same resilience as everywhere
+        # else this pattern is used.
+        lib = exe_builder.PRIVATE_LIB_BY_BRAND.get(plc_cfg.get("brand"))
+        compiled_pyd = None
+        try:
+            if lib is not None:
+                pkg_dir, module_file, extra_dep = lib
+                compiled_pyd = exe_builder.compile_one_private_lib(pkg_dir, module_file, log_parts)
+            job["log"] = "\n".join(log_parts)
+
+            # No --collect-all uvicorn / frontend bundling here — this is a
+            # bare console script, so the build is far faster than the full
+            # app exe.
+            cmd = [
+                sys.executable, "-m", "PyInstaller",
+                "--onefile", "--clean", "--noconfirm",
+                "--name", exe_name,
+                "--add-data", f"{seed_dir};seed_config",
+            ]
+            if lib is not None and lib[2] and importlib.util.find_spec(lib[2]) is not None:
+                cmd += ["--collect-all", lib[2]]
+            cmd += [
+                "--distpath", str(dist_dir),
+                "--workpath", str(work_dir),
+                "--specpath", str(spec_dir),
+                "plc_test_logger.py",
+            ]
+            rc = _run(cmd, BACKEND_DIR, PYINSTALLER_TIMEOUT_S, log_parts)
+        finally:
+            if compiled_pyd is not None:
+                exe_builder.cleanup_compiled_lib(compiled_pyd)
         job["log"] = "\n".join(log_parts)
 
         exe_path = dist_dir / f"{exe_name}.exe"

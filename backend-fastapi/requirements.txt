@@ -5,11 +5,24 @@ uvicorn[standard]>=0.32
 # backend + the built frontend into one standalone exe.
 pyinstaller>=6.0
 
-# PLC Connection Test screen — one library per brand
+# Compiles the private sanket_librarys/ packages (PLC drivers, DB lookup,
+# data logger worker) to native .pyd extensions before PyInstaller bundles
+# them, so a generated exe ships no .py source for that logic — see
+# exe_builder.py's _compile_private_libs(). Not required to just run the
+# dev app; only needed to build a distributable exe.
+nuitka
+
+# PLC Connection Test screen — one library per brand. These are the
+# low-level protocol libraries only; the actual driver code that uses them
+# (MitsubishiClient/SiemensClient/OmronClient) now lives in sanket_librarys/
+# (private, gitignored, pip-installed separately — see CLAUDE.md). A
+# teammate without that folder has these installed but nothing that calls
+# them, which is harmless.
 python-snap7      # Siemens S7
 finscommand        # Omron FINS
-pymcprotocol==0.3.0  # Mitsubishi, MC protocol 3E frame (see plc_clients/mitsubishi_client.py)
+pymcprotocol==0.3.0  # Mitsubishi, MC protocol 3E frame
 
-# Database Connection Test screen + the Part Number column's PartName lookup
-# (db_client.py) — pure-Python TDS, no separate ODBC driver install needed.
+# Database Connection Test screen + the Part Number column's PartName
+# lookup. Same note as above — the actual db_client.py now lives in
+# sanket_librarys/protovec_part_lookup/.
 pymssql

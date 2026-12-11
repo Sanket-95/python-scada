@@ -76,6 +76,7 @@ export default defineConfig({
       '/api/datalogger-config': 'http://127.0.0.1:50054',
       '/api/next-load-config': 'http://127.0.0.1:50054',
       '/api/settings-field': 'http://127.0.0.1:50054',
+      '/api/private-3d-rules': 'http://127.0.0.1:50054',
     },
   },
 })

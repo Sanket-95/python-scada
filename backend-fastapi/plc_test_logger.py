@@ -16,9 +16,9 @@ import sys
 import time
 from pathlib import Path
 
-from plc_clients.mitsubishi_client import MitsubishiClient
-from plc_clients.omron_client import OmronClient
-from plc_clients.siemens_client import SiemensClient
+from protovec_mc_driver import MitsubishiClient
+from protovec_omron_driver import OmronClient
+from protovec_siemens_driver import SiemensClient
 
 POLL_INTERVAL_S = 1.0
 RETRY_INTERVAL_S = 3.0

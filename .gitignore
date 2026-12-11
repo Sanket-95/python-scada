@@ -3,3 +3,11 @@
 # committed. This is where the browser's default download folder happens to
 # land them for this project.
 export/
+
+# Private, own-developed dependencies (PLC drivers, DB lookup, data logger
+# worker — see CLAUDE.md). Real source lives only here and only on a
+# developer's own machine, pip-installed editable into backend-fastapi/venv
+# (main.py/plc_publisher.py import the installed package names, guarded —
+# missing here just means that one feature stays dark, not a crash). Never
+# pushed to GitLab/GitHub — that's the entire point of this folder existing.
+sanket_librarys/

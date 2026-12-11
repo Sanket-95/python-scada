@@ -1,17 +1,24 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { C } from '../config/scadaConfig';
+import { rules3d, loadRules3d } from '../config/rules3d';
 
 const rnd   = (a, b) => a + Math.random() * (b - a);
 const rndMs = ([a, b]) => Math.floor(rnd(a, b));
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+// Kick off the fetch once per page load — harmless if WagonScada3D.jsx's
+// own loadRules3d() call already started it, see that file's comment.
+loadRules3d();
+
 // Tag-commanded moves (case 'moving_to_position') ignore each wagon's own
-// randomized demo speed and use this one fixed multiplier on cfg.wagon.speedBase
-// instead — so every tag-controlled wagon moves at exactly the same speed,
-// loaded or empty, never varying by which wagon it is. History: 2.5x, then
-// +75% (x1.75) twice more, then doubled, as requested while tuning against
-// real hardware.
-const TAG_MOVE_SPEED_MUL = 2.5 * 1.75 * 1.75 * 2; // = 15.3125
+// randomized demo speed and use rules3d.wagonMoveSpeedMul on
+// cfg.wagon.speedBase instead — so every tag-controlled wagon moves at
+// exactly the same speed, loaded or empty, never varying by which wagon it
+// is. The real tuned multiplier (15.3125x, arrived at over several rounds
+// of tuning against real hardware) is private — see rules3d.js; this falls
+// back to 1x (untuned) if sanket_librarys/ isn't present on this machine.
+// Read live (not destructured once) so the RAF loop below picks up the
+// real value the moment the fetch resolves, not just on the next reload.
 
 // ── Trip planner: pick source (has load) and destination (any free tank) ─────
 // hasLoad here is purely READ — it comes from the live PLC poll, not
@@ -287,14 +294,14 @@ function tick(state, dt, cfg, pendingTargets) {
 
       case 'moving_to_position': {
         // Tag-commanded move: just travel to the target tank, no arm ops —
-        // a fixed speed (TAG_MOVE_SPEED_MUL x cfg.wagon.speedBase, ignoring
-        // this wagon's own random demo-speed variance) so it's identical
-        // whether the wagon is currently flagged loaded or empty, and
-        // reliably keeps up with the PLC tag changing again before it
-        // arrives.
+        // a fixed speed (rules3d.wagonMoveSpeedMul x cfg.wagon.speedBase,
+        // ignoring this wagon's own random demo-speed variance) so it's
+        // identical whether the wagon is currently flagged loaded or
+        // empty, and reliably keeps up with the PLC tag changing again
+        // before it arrives.
         const st = trackSts[wagon.destStIdx];
         if (!st) { wagon.status = 'idle'; wagon.timer = 0; wagon.timerDuration = rndMs(cfg.sim.idlePause); break; }
-        if (moveTo(st.x, cfg.wagon.speedBase * TAG_MOVE_SPEED_MUL)) {
+        if (moveTo(st.x, cfg.wagon.speedBase * rules3d.wagonMoveSpeedMul)) {
           wagon.status = 'idle';
           wagon.timer  = 0;
           wagon.timerDuration = rndMs(cfg.sim.idlePause);

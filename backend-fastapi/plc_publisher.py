@@ -38,10 +38,32 @@ import time
 from pathlib import Path
 
 import config_store
-from plc_clients.mitsubishi_client import MitsubishiClient
-from plc_clients.omron_client import OmronClient
-from plc_clients.siemens_client import SiemensClient
 from tag_store import TagStore
+
+# PLC brand drivers now live in sanket_librarys/ as private, pip-installed
+# packages (protovec-mc-driver/protovec-siemens-driver/protovec-omron-driver)
+# — never committed to git (see .gitignore). Each is independently guarded:
+# a brand whose driver isn't installed in THIS venv just stays unselectable
+# in _plc_client() below (falls through to None, same as an unknown brand
+# already did) instead of taking down the whole app at import time.
+try:
+    from protovec_mc_driver import MitsubishiClient
+except ImportError as _mc_import_err:
+    print(f"[PLC] protovec-mc-driver unavailable — Mitsubishi brand will stay unusable: "
+          f"{type(_mc_import_err).__name__}: {_mc_import_err}", flush=True)
+    MitsubishiClient = None
+try:
+    from protovec_siemens_driver import SiemensClient
+except ImportError as _siemens_import_err:
+    print(f"[PLC] protovec-siemens-driver unavailable — Siemens brand will stay unusable: "
+          f"{type(_siemens_import_err).__name__}: {_siemens_import_err}", flush=True)
+    SiemensClient = None
+try:
+    from protovec_omron_driver import OmronClient
+except ImportError as _omron_import_err:
+    print(f"[PLC] protovec-omron-driver unavailable — Omron brand will stay unusable: "
+          f"{type(_omron_import_err).__name__}: {_omron_import_err}", flush=True)
+    OmronClient = None
 
 try:
     import db_client
@@ -169,11 +191,11 @@ def _get_client(plc_cfg: dict):
 def _plc_client(cfg: dict):
     brand = cfg.get("brand")
     ip = cfg.get("ip", "")
-    if brand == "siemens":
+    if brand == "siemens" and SiemensClient is not None:
         return SiemensClient(ip, int(cfg.get("port") or 102), int(cfg.get("rack") or 0), int(cfg.get("slot") or 0))
-    if brand == "omron":
+    if brand == "omron" and OmronClient is not None:
         return OmronClient(ip, cfg.get("destNode") or "0.0.0", cfg.get("srcNode") or "0.127.0", float(cfg.get("timeout") or 2))
-    if brand == "mitsubishi":
+    if brand == "mitsubishi" and MitsubishiClient is not None:
         return MitsubishiClient(ip, int(cfg.get("port") or 5002), cfg.get("plcType") or "Q", cfg.get("commType") or "binary")
     return None
 

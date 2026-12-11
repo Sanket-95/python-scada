@@ -34,6 +34,7 @@ import {
   loadPageSelectionFromServer, pruneToCatalog, isPageEnabled,
 } from '../config/pageSelection';
 import { isRunningInsideExe } from '../config/runtimeInfo';
+import { rules3d, loadRules3d, axisForLoadType, speedForLoadType, paramScaleFor } from '../config/rules3d';
 import { getTankTags, getWagonTags, getStationParams, getStationLoadNumbers, getStationLoadNumberType, getStationExtraCols, getStationExtraValues, getStationColumnOrder, getWagonPartNumberTags, getStationParamKinds, paramKindColId, getDipTrays, getWagonsByLine } from '../config/tagConfig';
 import barralImg from '../../barral.png';
 import {
@@ -213,8 +214,9 @@ const MODE_LEGEND = [
 ];
 
 // Station parameter display scaling — the PLC stores these as scaled raw
-// integers, not engineering units (see stationParamValues below).
-const PARAM_SCALE = { 'Actual PH': 1 / 100 }; // Temperature removed — PLC already sends the calculated value
+// integers, not engineering units (see stationParamValues below). The real
+// per-kind scale now comes from rules3d.js's paramScaleFor() (private,
+// falls back to 1 = no scaling if sanket_librarys/ isn't present).
 
 // Reference plating-line screens (see 3dview.webp) run each tank in a different
 // vivid process color rather than one uniform blue — purely a cosmetic swap,
@@ -443,8 +445,8 @@ function Rack3D({ shade = false }) {
   // place, faster than the barrel/basket's default 0.8 rad/s — on request,
   // after a single spinning clip still didn't read clearly — see the clip
   // map below.
-  const SPIN_CLIP_ROW = 3;
-  const SPIN_CLIP_SPEED = 2.5;
+  const SPIN_CLIP_ROW = rules3d.spinClipRow;
+  const SPIN_CLIP_SPEED = rules3d.spinClipSpeed;
 
   const mTop  = <meshStandardMaterial color={topRailCol} roughness={0.20} metalness={0.85} />;
   const mPost = <meshStandardMaterial color={postCol}    roughness={0.20} metalness={0.85} />;
@@ -667,7 +669,7 @@ const Tank3D = memo(function Tank3D({ st, z, loadType = 'barrel', idx = 0, tankW
           clip spins, see Rack3D's own RotatingGroup. */}
       {st.hasLoad && (
         <RotatingGroup position={[0, loadItemY, 0]} scale={[1.4, 1.4, 1.4]}
-          axis={loadType === 'barrel' ? 'z' : 'y'} speed={loadType === 'rack' ? 0 : 0.8}>
+          axis={axisForLoadType(loadType)} speed={speedForLoadType(loadType)}>
           <Load3D type={loadType} shade />
         </RotatingGroup>
       )}
@@ -802,7 +804,7 @@ function TankGroup3D({ stations, z, loadType = 'barrel', tankW = D.tankW, tankTa
               chem={chem} alertColor={alertColor} emissiveIntensity={st.isActive ? 0.55 : 0.30} />
             {st.hasLoad && (
               <RotatingGroup position={[0, loadItemY, 0]} scale={[1.4, 1.4, 1.4]}
-                axis={loadType === 'barrel' ? 'z' : 'y'} speed={loadType === 'rack' ? 0 : 0.8}>
+                axis={axisForLoadType(loadType)} speed={speedForLoadType(loadType)}>
                 <Load3D type={loadType} shade />
               </RotatingGroup>
             )}
@@ -1263,7 +1265,7 @@ function Wagon3D({ wagon, z, loadType = 'barrel', simTrayDemoOut = false, dipTra
               continuously rotating (a rack's outer frame stays put —
               speed=0 — only its one hanger clip spins, see Rack3D). */}
           <RotatingGroup position={[0, armBotY, 0]} scale={[WAGON_LOAD_SCALE, WAGON_LOAD_SCALE, WAGON_LOAD_SCALE]}
-            axis={loadType === 'barrel' ? 'z' : 'y'} speed={loadType === 'rack' || isTraveling ? 0 : 0.8}>
+            axis={axisForLoadType(loadType)} speed={speedForLoadType(loadType, isTraveling)}>
             <Load3D type={loadType} shade={false} />
           </RotatingGroup>
         </>
@@ -2056,6 +2058,12 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
     return () => clearInterval(id);
   }, [simTestOn]);
   const [plcMode, setPlcMode] = useState(true); // AUTO/MANUAL — manual toggle for now, no real mode source yet
+  // Private 3D tuning rules (see rules3d.js) — fetched once; a re-render
+  // tick isn't strictly required (this app already re-renders constantly
+  // off the live tag stream) but forces one promptly either way, rather
+  // than waiting on some unrelated update to pick up the real values.
+  const [, bumpRules3d] = useState(0);
+  useEffect(() => { loadRules3d().then(() => bumpRules3d(n => n + 1)); }, []);
   const sceneFullscreenRef = useRef(null);
 
   // Several config pages (Column Config, Station Names) call MULTIPLE
@@ -2437,7 +2445,7 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
           const live = grpcTags[`STATION_${stationId}_P${idx}`];
           if (!live) return null;
           const num = Number(live.value);
-          const scale = PARAM_SCALE[p.label] ?? 1;
+          const scale = paramScaleFor(p.label);
           const value = Number.isFinite(num) ? (num * scale).toFixed(2) : live.value; // 2 decimal places, e.g. "4.00" not "4.000000238..."
           return { label: p.label || `Param ${idx + 1}`, unit: p.unit || '', value };
         })
@@ -2544,7 +2552,7 @@ function WagonScadaApp({ initialCfg, initialHeaderCfg, pageSelection, isFrozen, 
         const live = grpcTags[`STATION_${stationId}_P${idx}`];
         if (!live) return;
         const num = Number(live.value);
-        const scale = PARAM_SCALE[p.label] ?? 1;
+        const scale = paramScaleFor(p.label);
         const value = Number.isFinite(num) ? (num * scale).toFixed(2) : live.value;
         out[stationId] = out[stationId] || {};
         // First entry of a kind wins if a station has duplicates — same

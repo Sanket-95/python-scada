@@ -75,10 +75,23 @@ import mock_publisher
 import plc_publisher
 import tag_parser
 import test_exe_builder
-from plc_clients.mitsubishi_client import MitsubishiClient
-from plc_clients.omron_client import OmronClient
-from plc_clients.siemens_client import SiemensClient
 from tag_store import TagStore
+
+# Same private-package guarded-import pattern as plc_publisher.py — see that
+# file for why. This module's own _plc_client() below (Test Connection /
+# Settings Field Write) checks for None the same way.
+try:
+    from protovec_mc_driver import MitsubishiClient
+except ImportError:
+    MitsubishiClient = None
+try:
+    from protovec_omron_driver import OmronClient
+except ImportError:
+    OmronClient = None
+try:
+    from protovec_siemens_driver import SiemensClient
+except ImportError:
+    SiemensClient = None
 
 try:
     import db_client
@@ -86,6 +99,13 @@ except ImportError:
     # pymssql not installed in this venv yet — see plc_publisher.py's own
     # guarded import for why the rest of the app must keep working anyway.
     db_client = None
+
+try:
+    import datalogger
+except ImportError as _datalogger_import_err:
+    print(f"[LOGGER] protovec-datalog-worker unavailable — GET/PUT event logging "
+          f"will stay disabled: {type(_datalogger_import_err).__name__}: {_datalogger_import_err}", flush=True)
+    datalogger = None
 
 store = TagStore()
 
@@ -295,21 +315,30 @@ def _write_plc_client(plc_cfg: dict):
 
 def _plc_client(cfg: PlcTestRequest):
     if cfg.brand == "siemens":
+        if SiemensClient is None:
+            raise RuntimeError("protovec-siemens-driver not installed in this venv")
         return SiemensClient(cfg.ip, int(cfg.port or 102), int(cfg.rack or 0), int(cfg.slot or 0))
     if cfg.brand == "omron":
+        if OmronClient is None:
+            raise RuntimeError("protovec-omron-driver not installed in this venv")
         return OmronClient(cfg.ip, cfg.destNode or "0.0.0", cfg.srcNode or "0.127.0", float(cfg.timeout or 2))
+    if MitsubishiClient is None:
+        raise RuntimeError("protovec-mc-driver not installed in this venv")
     return MitsubishiClient(cfg.ip, int(cfg.port or 5002), cfg.plcType or "Q", cfg.commType or "binary")
 
 
 def _run_plc_test(cfg: PlcTestRequest) -> dict:
-    client = _plc_client(cfg)
     started = time.monotonic()
     try:
+        client = _plc_client(cfg)
         ok = client.connect()
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
     finally:
-        client.close()
+        try:
+            client.close()
+        except NameError:
+            pass
     if not ok:
         return {"ok": False, "error": "PLC did not confirm connection"}
     return {"ok": True, "latencyMs": round((time.monotonic() - started) * 1000)}
@@ -970,9 +999,9 @@ async def next_load_download_to_plc(request: Request):
     if not isinstance(plc_cfg, dict) or not (plc_cfg.get("ip") or "").strip():
         raise HTTPException(status_code=400, detail="No PLC connection configured — set one up on PLC Connection Test first.")
 
-    client = _write_plc_client(plc_cfg)
     written, failed = [], []
     try:
+        client = _write_plc_client(plc_cfg)
         if not client.connect():
             raise HTTPException(status_code=502, detail="Could not connect to the PLC.")
         for item in to_write:
@@ -1044,9 +1073,9 @@ async def settings_field_write(body: SettingsFieldWriteRequest):
     write_port = plc_cfg.get("writePort") or plc_cfg.get("port")
     plc_publisher.log(f"SETTINGS WRITE attempt — {tag} addr={address} type={data_type} "
                        f"-> {plc_cfg.get('brand')} {plc_cfg.get('ip')}:{write_port}")
-    client = _write_plc_client(plc_cfg)
     try:
         try:
+            client = _write_plc_client(plc_cfg)
             connected = client.connect()
         except Exception as e:
             plc_publisher.log(f"SETTINGS WRITE FAILED — {tag} addr={address} — connect error: {type(e).__name__}: {e}")
@@ -1275,6 +1304,38 @@ def _frontend_dist() -> Path:
     return Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 
+# ── Private 3D rules (sanket_librarys/protovec_3d_rules/) ──────────────────
+# The actual 3D rendering (WagonScada3D.jsx's react-three-fiber components)
+# stays normal, public JS — that can never be hidden from a browser's dev
+# tools regardless of where it comes from. What CAN stay private is the
+# small set of tuned business values that code reads (wagon move speed
+# multiplier, PH scale, which axis a load type spins on, the one highlighted
+# rack clip row/speed) — frontend/src/config/rules3d.js ships only generic,
+# untuned fallback defaults baked into the git-tracked bundle, and fetches
+# the real tuned values from here at runtime. A teammate's build without
+# sanket_librarys/ (or an exe built without it) gets a 404 here and just
+# keeps running on the generic fallback — the app still works, it's just
+# not tuned the way ours is. Defined BEFORE the catch-all frontend mount
+# below, same reason every other /api route here is.
+def _private_3d_rules_path():
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if not meipass:
+            return None
+        path = Path(meipass) / "seed_config" / "private3dRules.json"
+    else:
+        path = Path(__file__).resolve().parent.parent / "sanket_librarys" / "protovec_3d_rules" / "rules.json"
+    return path if path.exists() else None
+
+
+@app.get("/api/private-3d-rules")
+def private_3d_rules():
+    path = _private_3d_rules_path()
+    if path is None:
+        raise HTTPException(status_code=404, detail="not configured on this machine")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 _dist = _frontend_dist()
 if _dist.is_dir():
     app.mount("/", StaticFiles(directory=_dist, html=True), name="frontend")
@@ -1288,7 +1349,9 @@ if __name__ == "__main__":
     # separate, fully detached process so it survives the main app's own
     # console/website being closed.
     if "--datalogger-worker" in sys.argv:
-        import datalogger
+        if datalogger is None:
+            print("[LOGGER] protovec-datalog-worker not installed — worker exiting without starting.", flush=True)
+            sys.exit(0)
         if not _datalogger_enabled():
             # Closes the one loophole restart_worker()/stop_worker() can't:
             # someone (or something) launching this flag directly even
@@ -1304,8 +1367,6 @@ if __name__ == "__main__":
 
     import uvicorn
 
-    import datalogger
-
     # Data Logger only actually runs when its App Builder checkbox ("Data
     # Logger Config", nav:datalogger-config — same page id used for the
     # config screen's own sidebar visibility) is selected — on request:
@@ -1316,7 +1377,9 @@ if __name__ == "__main__":
     # enabled" default as pageSelection.js's own isPageEnabled, so builds
     # saved before this flag existed still start it (opt-OUT, not
     # opt-in, for anyone already relying on it).
-    if _datalogger_enabled():
+    if datalogger is None:
+        print("[LOGGER] protovec-datalog-worker not installed — GET/PUT event logging stays disabled.", flush=True)
+    elif _datalogger_enabled():
         # Every normal start (manual double-click today; any future
         # auto-start the same way) stops whatever worker this app started
         # last time (if still running) and spawns a fresh one — see
